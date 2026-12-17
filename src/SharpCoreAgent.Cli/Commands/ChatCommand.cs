@@ -1008,19 +1008,19 @@ internal static class ChatCommand
 
         if (Is(command, "/usage"))
         {
-            PrintUsage(session, theme);
+            SessionReports.PrintUsage(session, theme, Console.Out);
             return (true, last);
         }
 
         if (Is(command, "/cost"))
         {
-            PrintCost(session, theme);
+            SessionReports.PrintCost(session, theme, Console.Out);
             return (true, last);
         }
 
         if (Is(command, "/files"))
         {
-            PrintFiles(last, theme);
+            SessionReports.PrintFiles(last, theme, Console.Out);
             return (true, last);
         }
 
@@ -1306,128 +1306,6 @@ internal static class ChatCommand
         Console.Out.WriteLine($"{theme.Dim("model:")} {theme.Strong(model.QualifiedName)}");
     }
 
-    private static void PrintUsage(AgentSession session, AnsiTheme theme)
-    {
-        var usage = session.UsageByModel;
-        if (usage.Count == 0)
-        {
-            Console.Out.WriteLine(theme.Dim("no usage reported yet"));
-            return;
-        }
-
-        foreach (var row in usage)
-        {
-            Console.Out.WriteLine(string.Create(
-                CultureInfo.InvariantCulture,
-                $"{theme.Strong(row.ModelId)}  {Count(row.InputTokens)} in / {Count(row.OutputTokens)} out  {theme.Dim(string.Create(CultureInfo.InvariantCulture, $"{row.Turns} turn(s)"))}"));
-        }
-
-        Console.Out.WriteLine($"{theme.Dim("total")}  {session.TotalUsage}");
-    }
-
-    /// <summary>
-    /// Prints <c>/cost</c>: what the tokens reported so far would cost at the prices this build knows.
-    /// </summary>
-    /// <param name="session">The session whose per-model usage is priced.</param>
-    /// <param name="theme">The palette the lines are rendered with.</param>
-    /// <remarks>
-    /// The as-of date is printed before any number, because the number is only as good as the table
-    /// behind it. A line the build cannot price, and a line the provider never measured, say so in
-    /// words: neither is ever rendered as <c>$0.00</c>, which would read as a measurement. The same
-    /// rule applies to the total — it is printed as an amount only when at least one line could be
-    /// priced and measured.
-    /// </remarks>
-    private static void PrintCost(AgentSession session, AnsiTheme theme)
-    {
-        var report = CostReport.Create(session.UsageByModel);
-        if (report.Lines.Count == 0)
-        {
-            Console.Out.WriteLine(theme.Dim("no usage reported yet, so no cost is known"));
-            return;
-        }
-
-        Console.Out.WriteLine(theme.Dim(string.Create(
-            CultureInfo.InvariantCulture,
-            $"prices as of {ModelPricing.AsOf:yyyy-MM-dd}, {ModelPricing.Currency} per million tokens; the peak rate is used where the provider publishes tiers")));
-
-        foreach (var line in report.Lines)
-        {
-            var tokens = string.Create(
-                CultureInfo.InvariantCulture,
-                $"{Count(line.Usage.InputTokens)} in / {Count(line.Usage.OutputTokens)} out");
-
-            Console.Out.WriteLine($"{theme.Strong(line.ModelId)}  {tokens}  {Amount(line, theme)}");
-        }
-
-        var total = report.Measured == 0
-            ? $"{theme.Dim("total")}  {theme.Dim("unknown: no line could be priced and measured")}"
-            : $"{theme.Dim("total")}  {Money(report.Total)}";
-
-        if (!report.IsComplete)
-        {
-            total += theme.Dim(string.Create(
-                CultureInfo.InvariantCulture,
-                $"  partial: {report.Unpriced} model(s) unpriced, {report.UnknownUsage} without reported usage"));
-        }
-
-        Console.Out.WriteLine(total);
-    }
-
-    /// <summary>
-    /// Renders one report line's money, or the reason there is none.
-    /// </summary>
-    /// <param name="line">The line to render.</param>
-    /// <param name="theme">The palette the reason is rendered with.</param>
-    /// <returns>The amount, or a dimmed explanation.</returns>
-    private static string Amount(CostLine line, AnsiTheme theme)
-    {
-        if (!line.IsPriced)
-        {
-            return theme.Dim("no price known");
-        }
-
-        return line.Cost is { } value ? Money(value) : theme.Dim("cost unknown: the provider reported no usage");
-    }
-
-    /// <summary>
-    /// Formats an amount in the table's currency, at the precision a cheap session needs.
-    /// </summary>
-    /// <param name="value">The amount.</param>
-    /// <returns>Four decimals at most, without a trailing-zero tail.</returns>
-    /// <remarks>
-    /// A single turn on a small model costs well under a cent, so two decimals would print
-    /// <c>$0.00</c> for a session that did cost something — the same lie the unknown paths avoid.
-    /// </remarks>
-    private static string Money(decimal value) =>
-        "$" + value.ToString("0.00####", CultureInfo.InvariantCulture);
-
-    private static void PrintFiles(AgentReport? last, AnsiTheme theme)
-    {
-        if (last is null)
-        {
-            Console.Out.WriteLine(theme.Dim("no turn has run yet"));
-            return;
-        }
-
-        var files = last.FilesTouched;
-        var commands = last.CommandsRun;
-        if (files.Count == 0 && commands.Count == 0)
-        {
-            Console.Out.WriteLine(theme.Dim("the last turn changed no files and ran no commands"));
-            return;
-        }
-
-        foreach (var file in files)
-        {
-            Console.Out.WriteLine($"{theme.Dim("file   ")} {theme.Path(file)}");
-        }
-
-        foreach (var command in commands)
-        {
-            Console.Out.WriteLine($"{theme.Dim("command")} {command}");
-        }
-    }
-
     /// <summary>
     /// Runs <c>/undo</c>: restore the agent's file changes from the most recent turn.
     /// </summary>
@@ -1498,8 +1376,6 @@ internal static class ChatCommand
                 "Developer note: /undo restored the file changes from the previous turn. Do not assume those edits still exist; re-read a file before changing it. Changes made by shell or MCP tools are not covered."));
         }
     }
-
-    private static string Count(int? value) => value?.ToString(CultureInfo.InvariantCulture) ?? "unknown";
 
     private static string Name(ApprovalMode mode) => mode switch
     {

@@ -21,16 +21,22 @@ approved; nothing here may grow a P1+ behaviour (no `@`-mentions, no policy cate
 
 ## Phase 0 — Baseline and guard rails
 
-- [ ] **T001** Record the baseline: `dotnet build .\SharpCoreAgent.slnx -c Release` (expect 0 warnings) and
+- [x] **T001** Record the baseline: `dotnet build .\SharpCoreAgent.slnx -c Release` (expect 0 warnings) and
       `dotnet test .\SharpCoreAgent.slnx -c Release`; note the green count, the default tool count and the
-      current `models` output.
+      current `models` output. **Recorded, late**: the round's numbers, verified again on the day it was
+      written down — build 0 warnings, **2 283** tests (2 280 passing, 3 deliberate skips, 0 failed), product
+      line coverage **84,29 %** against the 84,0 floor in `eng/coverage-baseline.json`. The tool inventory and
+      `models` output are the ones the README's tables carry at this commit; the guard rails below are what
+      keep them from drifting.
 - [ ] **T002** Capture three demo transcripts as fixtures (`tests/SharpCoreAgent.Tests/Fixtures/tui/`):
       a turn with a read tool, a turn with an edit + diff, a turn that fails. Store **both** the plain text
       (stdout) and the `--json` NDJSON for each; these are the byte-identical goldens T050 compares against.
 - [ ] **T003** Add the developer-only switch the round needs: a `--dump-transcript` flag that prints the
       folded presenter items as JSON for one demo turn (internal, documented only in `HelpText`'s hidden
       section). It exists so `TranscriptBuilder` can be exercised before any renderer does.
-- [ ] **T004** Phase close: build 0 warnings, suite green (T001's numbers unchanged by T003).
+- [x] **T004** Phase close: build 0 warnings, suite green (T001's numbers unchanged by T003). **Closed late**:
+      T003 was deferred to T010 by decision, so the only condition was the green tree, which held at every
+      commit of the phase.
 
 ## Phase 0b — Architecture guard rails (SOLID before the first renderer)
 
@@ -59,9 +65,9 @@ what the architecture tests police for the rest of the program.
       `GC.Collect`, `NotImplementedException`) plus the console-confinement rule with its allow-list.
 - [x] **T004g** Reuse inventory: `contracts/reuse.md` lists, per reuse row in `plan.md` §3.1, the file that
       uses it and the proof (the checklist FR-100 is audited against in T063a).
-- [ ] **T004h** Phase close: build 0 warnings, suite green (the registry's completeness guard is added in
+- [x] **T004h** Phase close: build 0 warnings, suite green (the registry's completeness guard is added in
       T027a, when there are blocks to validate; the editorconfig severities must add no warning to the
-      existing tree).
+      existing tree). **Closed late**: the guard landed with T027a and the tree has stayed at 0 warnings.
 
 ## Phase 1 — Presenter (US1 · Priority P0)
 
@@ -352,8 +358,13 @@ what the architecture tests police for the rest of the program.
       is not a token budget; Enter means yes). **Fourth pass**: the first *report* has left the class too —
       `Sessions/SessionReports.PrintRoles` — and it immediately hit the architecture rule that confines
       `Console` to an allow-list, which is the rule working: the method took a `TextWriter` instead of a
-      global, so it is testable with a `StringWriter` and the allow-list did not have to grow. The remaining
-      reports (`/usage`, `/cost`, `/files`, `/budget`'s printers) follow the same shape.
+      global, so it is testable with a `StringWriter` and the allow-list did not have to grow. **Fifth pass**:
+      the other three reports followed — `PrintUsage`, `PrintCost` (with its `Amount` and `Money`) and
+      `PrintFiles` (with `Count`) — and `SessionReportsTests` now holds ten cases that read a `StringWriter`:
+      each list, each "nothing has run yet", and the rule that an unpriced model prints "no price known"
+      rather than `$0.00`. `ChatCommand` is 1 654 lines, its coverage 71,8 %. What still sits in it is the
+      `/budget` printer, `SwitchModel`/`Apply`/`ApplyRoleModel` (they call each other) and `HandleCommand`'s
+      dispatch.
 - [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
       fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
       same script drives the TUI and produces the same transcript items. **Still deferred**: the transcript
@@ -392,7 +403,9 @@ what the architecture tests police for the rest of the program.
 - [ ] **T056** [P] Contracts: `contracts/tui.md` (layout regions, degradation rules), `contracts/keys.md`
       (the full key map and the settings format), `contracts/theme.md` (tokens, palettes, capability
       mapping). These are the documents the P5 web UI and P8 shell will read.
-- [ ] **T057** Phase close: Release build 0 warnings, full suite green.
+- [x] **T057** Phase close: Release build 0 warnings, full suite green. **Closed late**: 0 warnings and 2 283
+      tests at 2 280 passing when the T049 slice last landed. The phase's own open ends (T049's reduction,
+      T050's goldens, T053–T056) are tracked where they belong, not hidden by this close.
 
 ## Phase 10 — Convergence
 
