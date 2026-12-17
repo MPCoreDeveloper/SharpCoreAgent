@@ -16,6 +16,10 @@ commit carries its round-8 shape — its `ReviewInstruction`, and none of round 
 `ImageAttached` — and the second restores the rest; every intermediate tree was built and tested before it was
 committed rather than after, 1228/1228 for round 8 and 1256/1256 for round 9, both at 0 warnings.
 
+Program `061-cline-parity` (Cline parity) is specified 2026-12-16 and its P0 round has been landing phase by
+phase from `964baf1`; it gets its own section below rather than a row in the table, for the same reason the
+`059` milestone does — a program of nine rounds is not a round.
+
 **Supersedes**: nothing. `001`–`006` stay the record of what was built and why.
 
 ## Why rounds rather than one specification
@@ -1045,6 +1049,65 @@ is the picture budget of one turn and `021` is the picture the conversation alre
 **Evidence**: whole suite 1872 total, 0 failed, 1871 succeeded, 1 pre-existing skip, Release at 0 warnings; new classes `GitWriteToolTests`, `ProjectMemoryToolTests`, and the `CodingAgentTests` no-build gate test; `--no-git` removes all five Git tools.
 
 **Does not reverse** the "what stays out" list below: the notebook is a private, git-ignored store the model reads through a tool, not `AGENTS.md`/`.clinerules` ambient authority, and it is never injected into the prompt on its own.
+
+## Program `061-cline-parity` — Cline parity (specified 2026-12-16; P0 landing from `964baf1`)
+
+**Ships**: the look, the feel and the capability set of Cline, as modern C# (`net11.0`, C# 15) in this
+repository, with DeepSeek as the default provider. Cline stopped as a product; its source is a TypeScript
+monorepo of four surfaces sharing one agent core. What this program keeps is the interface and the
+capabilities — no TypeScript is ported, no webview engine is embedded, no npm build is added, and the agent
+itself gains no runtime dependency.
+
+Nine rounds, each independently shippable, each leaving a working agent at every commit:
+
+| Round | Spec | Ships | Size |
+|---|---|---|---|
+| P0 | [`061-cline-parity`](061-cline-parity/spec.md) | Presenter layer, terminal UI (alt-screen, transcript, composer, status bar, dialogs), the Cline palettes, markdown + diff rendering | L |
+| P1 | `062-tui-composer` | Inline `@file`/`@folder`/`@url`/`@git`/`@problems` mentions, slash palette with fuzzy search, multi-line editing, bracketed paste, image paste, input history search | M |
+| P2 | `063-approval-ux` | Per-category auto-approve, safe-command classification, YOLO mode, approval dialog with diff review, persistent checkpoints with restore/compare | M |
+| P3 | `064-rules-skills` | `.clinerules/`, `.cline/rules/`, `AGENTS.md`, `.cursorrules`, conditional `paths:` rules, `SKILL.md` progressive disclosure, a `skills` tool, `/deep-planning` | M |
+| P4 | `065-task-history` | `history` command, fork, export (markdown/JSON), archive search, resume picker in TUI and web | S |
+| P5 | `066-web-surface` | The Cline webview layout as a loopback SPA (task, history, settings, MCP, rules, skills, checkpoints), a `hub` daemon for multiple workspaces | L |
+| P6 | `067-teams-schedules` | Parallel sub-agents with a coordinator, lifecycle hooks through a **separate hook client** (never in-process), cron schedules, all six chat connectors, ACP mode | XL (split into P6a–P6e) |
+| P7 | `068-human-loop` | `ask_question`, `attempt_completion`, `new_task`, plan-mode response tool, OS notifications | S |
+| P8 | `069-desktop-shell` | A C# desktop host (window, tray, notifications, several sessions) that hosts the same SPA and talks to the hub; the terminal stays priority 1 | L |
+
+**Decision records** (the four from `plan.md` §8.1, carried here because later rounds read this page and not
+that one):
+
+1. **The look and feel is ported, not the stack.** No TypeScript, no webview engine, no npm build. A
+   terminal framework was the obvious shortcut and was refused: the BCL has no cell buffer, no key decoder
+   and no dialog model, but it has everything needed to write one, and a package would bring its own theme
+   system, renderer and test story. The escape hatch is recorded rather than left implicit — a spike showing
+   more than 40 % of the round spent on terminal plumbing, or a requirement for mouse drag/drop panes, moves
+   the round to Terminal.Gui v2 under a MINOR amendment; Spectre.Console may render static rich output and
+   never mixes with the interactive shell.
+2. **Repository instructions are context, not authority.** P3's rules and skills are discovered, bounded,
+   shown, toggleable and delimited; they cannot grant a tool, change approval, budget or network, or override
+   the verification gate, and a conflicting instruction is ignored and named. They do load automatically,
+   which is the owner's decision and the reason for the amendment below.
+3. **No new runtime dependency in the agent.** True for P0–P7. P8 is the one place with its own dependencies,
+   in its own solution and its own artifact, because it is a desktop host rather than an agent assembly.
+4. **A desktop host is a client, not a second UI.** It hosts the SPA and speaks to the hub; it may start the
+   hub because a developer clicked an icon, and never on the model's behalf.
+
+**`059`'s refusal stands.** That milestone put rules files (`AGENTS.md`, `.clinerules`) on the "what stays
+out" list below because they were proposed as *ambient authority*. `061` does not reverse that: P3 adds a
+bounded, visible, toggleable context source, and principle IX — the `1.3.0` amendment `plan.md` §8.2 records
+for that round, not yet in the constitution — is what keeps it from becoming authority: text in a rules file
+cannot grant a tool or widen what the agent may do. The same reading applies to checkpoints and rewind on that
+list: they were out of *this* program, and P2 of `061` takes them up as its own bounded round.
+
+**Evidence, at the close of the P0 phases** (commit `964baf1`…): presenter, TUI primitives (screen, eleven
+palettes, width and colour quantisation), terminal/host/keymap, block renderers behind a registry, layout and
+renderer, markdown/highlighting/diff, composer and history, the dialogs (approval, palette, pickers, help)
+behind one focus trap, surface selection
+with five flags, the loop wiring with an approval broker, and all seventeen slash commands answering in the
+panel through `TuiSessionActions`, `TuiReviewer` and `TuiUndo`. Suite **2 283** tests (2 280 passing, 3
+deliberate skips) at zero warnings, product line coverage **84,29 %** against a floor that cannot fall. Still
+open in P0: reducing `ChatCommand` to parse → surface → loop, the byte-identical parity goldens, the terminal
+matrix, the colour/accessibility sweep, the budget measurements, and the three `contracts/` documents — all
+tracked in `061-cline-parity/tasks.md`, not summarised away here.
 
 ## What stays out of this program
 

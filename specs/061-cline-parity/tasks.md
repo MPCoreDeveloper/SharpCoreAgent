@@ -411,10 +411,27 @@ what the architecture tests police for the rest of the program.
 
 - [ ] **T058** `HelpText.cs`, `README.md` and `specs/001-coding-agent-core/contracts/cli.md` updated for
       `--no-tui`, `--plain`, `--theme`, `--keymap` and the new session banner/status bar wording.
-- [ ] **T059** `PublicAPI.Unshipped.txt` complete for every touched assembly; build proves `RS0016`/
-      `RS0017` clean; no shipped signature removed.
-- [ ] **T060** `specs/000-parity-roadmap.md`: add the "Program 061 — Cline parity" section (round table
+- [x] **T059** `PublicAPI.Unshipped.txt` complete for every touched assembly; build proves `RS0016`/
+      `RS0017` clean; no shipped signature removed. **Answered by an existing decision, then verified.**
+      "Every touched assembly" resolves to one: `SharpCoreAgent.Domain` is the only assembly that ships a
+      snapshot, and its `.csproj` says so and says why the other four are excluded (their surfaces churn
+      while the loop is being shaped, "and a snapshot on a moving target teaches the team to regenerate the
+      file instead of reading it" — the Constitution Check deviation in `plan.md`). `RS0016`/`RS0017` are
+      already `WarningsAsErrors` in `src/Directory.Build.props`, so the clean Release build is the proof
+      that the snapshot is *complete*, not merely present. And nothing moved: `git diff 964baf1..HEAD --
+      src/SharpCoreAgent.Domain/PublicAPI.*` is empty, so this round added no public Domain signature and
+      removed none. `SharpCoreAgent.Cli` needs no snapshot for a reason its own `.csproj` records —
+      `<OutputType>Exe</OutputType>`, "the process is the deliverable; nothing references it" — and packing
+      as a tool does not change that: a consumer installs a command, not a type surface.
+- [x] **T060** `specs/000-parity-roadmap.md`: add the "Program 061 — Cline parity" section (round table
       from `spec.md`, the four decision records from `plan.md` §8.1); point round `061` at this folder.
+      **As built**: the section sits after the `059` milestone and before "What stays out of this program",
+      carries the nine-round table with P0 linked to `spec.md`, the four decision records in full (including
+      the Terminal.Gui / Spectre.Console escape hatch), and the paragraph reconciling it with that list —
+      `059`'s refusal of rules files as *authority* stands, and checkpoints/rewind move from "out of this
+      program" to P2 of this one. The header's status paragraph points at the section and names `964baf1` as
+      the first commit, and the evidence paragraph records the P0 numbers (2 283 tests, 84,29 %) beside the
+      P0 items still open, rather than claiming the round is finished.
 - [ ] **T061** Source audit: no new `Process.Start`, no new network client, no new package reference, no
       ANSI escape in `--json`/plain output, and the loop still has no rendering branch.
 - [ ] **T062** Full `dotnet build .\SharpCoreAgent.slnx -c Release` at 0 warnings and the full suite;
