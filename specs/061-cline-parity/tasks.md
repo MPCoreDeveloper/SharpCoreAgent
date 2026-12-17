@@ -398,7 +398,14 @@ what the architecture tests police for the rest of the program.
       surface, build the container, banner, open/save the session, `/review`, `/undo`, `/config`, and the
       control flow that calls the above. A test found a real gap while moving: with an already-cancelled token
       the prompt *write* threw `TaskCanceledException` instead of the documented `null`, so the `try` now wraps
-      the prompt and the read together. 16 cases in `ConsoleLoopTests`, the file at 96 %.
+      the prompt and the read together. 16 cases in `ConsoleLoopTests`, the file at 96 %. **Eighth pass**: the
+      three commands that need more than the conversation — `/review`, `/undo` and the resume listing — are now
+      `Sessions/ConsoleSubsystems`. They were the hardest to move and the easiest to leave: each needs something
+      the loop does not own (an agent, the checkpoint journal, a directory). `ChatCommand` is **801 lines** and
+      holds `ExecuteAsync`, the banner, `RunTuiAsync`, `OpenAsync`, `Configure`/`View`/`Persist`/`ApplyToSession`
+      and the loop's control flow. Twelve cases in `ConsoleSubsystemsTests`; the file at 94,8 % — the one path
+      left uncovered is the directory-enumeration failure, which needs a permissions setup Windows would not
+      grant a test.
 - [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
       fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
       same script drives the TUI and produces the same transcript items. **Still deferred**: the transcript
