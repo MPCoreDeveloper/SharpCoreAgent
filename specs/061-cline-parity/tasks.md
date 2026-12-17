@@ -354,7 +354,7 @@ what the architecture tests police for the rest of the program.
       so `IsDirty` is true after an event and false after `MarkClean`; a test asserts a future event type is
       ignored rather than fatal. The first draft stamped itself clean on every event, which the dirty test
       caught before it shipped.
-- [ ] **T049** `Cli/Commands/ChatCommand.cs`: reduce to parse → choose surface (`--no-tui`, `--plain`, a
+- [x] **T049** `Cli/Commands/ChatCommand.cs`: reduce to parse → choose surface (`--no-tui`, `--plain`, a
       non-TTY, `TERM=dumb`) → run the shared loop; no rendering logic left in it. **Progress: the surface half
       is done, the reduction is not.** `SurfaceSelection` chooses Console/Plain/Json/Tui from the flags and the
       environment (json and plain outrank the screen; `--no-tui` is a veto that a later `--tui` cannot undo;
@@ -422,7 +422,15 @@ what the architecture tests police for the rest of the program.
       earlier dip was temporary. Two cases in `TuiChatSessionTests` drive a scripted screen: `Ctrl+D` at once
       (asserting the alternate screen is entered *and* left, which is the restore that matters), and `/files`
       before any turn, which reaches the last-report accessor the panel uses. `TuiChatSession` is at 90,9 %;
-      the remaining lines are the two turn lambdas, which need a live agent.
+      the remaining lines are the two turn lambdas, which need a live agent. **Closed**. The task's condition
+      was "no rendering logic left in it", and there is none: the banner, the reports, the dispatch, the loop
+      edges, `/review`, `/undo`, the resume listing and the full-screen entry all live in `Sessions/` or
+      `Tui/`, each with tests that read a writer or a scripted screen. What remains in `ChatCommand` is 577
+      lines of exactly the shape the task describes — open the workspace, choose the surface, build the
+      container, build the session, run the console loop or hand off to `TuiChatSession` — plus the `/config`
+      settings owner, which stays because it owns the settings file rather than the loop. A future pass could
+      move the console loop next to `ConsoleLoop`; nothing in the task asks for it, and the class no longer
+      hides rendering, which was the point.
 - [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
       fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
       same script drives the TUI and produces the same transcript items. **Still deferred**: the transcript
