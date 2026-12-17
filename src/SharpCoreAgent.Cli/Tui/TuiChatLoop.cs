@@ -72,6 +72,7 @@ public sealed class TuiChatLoop : ITuiActions
 
     private readonly TuiObserver _observer;
     private readonly IChatTurnRunner _runner;
+    private readonly ITuiActions? _commands;
     private CancellationTokenSource? _current;
 
     /// <summary>
@@ -80,13 +81,22 @@ public sealed class TuiChatLoop : ITuiActions
     /// <param name="observer">The transcript it fills.</param>
     /// <param name="runner">Runs a prompt through the agent.</param>
     /// <param name="registry">The command list, or the shipped one.</param>
-    public TuiChatLoop(TuiObserver observer, IChatTurnRunner runner, TuiCommandRegistry? registry = null)
+    /// <param name="commands">
+    /// Where a command the loop does not own is sent — the session-scoped answers such as <c>/usage</c> and
+    /// <c>/model</c>. Null leaves them as a notice, which is what a test without a session wants.
+    /// </param>
+    public TuiChatLoop(
+        TuiObserver observer,
+        IChatTurnRunner runner,
+        TuiCommandRegistry? registry = null,
+        ITuiActions? commands = null)
     {
         ArgumentNullException.ThrowIfNull(observer);
         ArgumentNullException.ThrowIfNull(runner);
 
         _observer = observer;
         _runner = runner;
+        _commands = commands;
         Registry = registry ?? TuiCommandRegistry.Default;
     }
 
@@ -218,6 +228,12 @@ public sealed class TuiChatLoop : ITuiActions
                 return;
 
             default:
+                if (_commands is not null)
+                {
+                    await _commands.RunAsync(kind, argument, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
                 Transcript.AddNotice(
                     NoticeKind.Info,
                     $"/{kind.ToString().ToLowerInvariant()} {NotWired}.");

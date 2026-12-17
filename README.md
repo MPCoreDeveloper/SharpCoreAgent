@@ -72,7 +72,7 @@ rounds P0–P8 in [`specs/061-cline-parity`](specs/061-cline-parity/plan.md).
 | Composer | same folder | a multi-line prompt with caret, selection, word and line motions, undo/redo, a 7-row ceiling that scrolls to the caret, history with de-duplication and `Ctrl+R` search, and a paste over 2,000 characters stored once behind an expandable marker |
 | Dialogs | `src/SharpCoreAgent.Cli/Tui/Dialogs/` | one modal model (title, body at a width, keys, ended once) behind a focus trap where `Esc` can only cancel; an approval that denies on `Enter`, on `Esc` and on cancellation; a palette filtered as you type in registry order; one picker with live theme preview and restore; help rendered from the CLI's own `HelpText`; a renderer that dims the backdrop and never paints outside its panel |
 | Loop and commands | `src/SharpCoreAgent.Cli/Tui/{TuiObserver,TuiChatLoop,TuiCommands,TuiShell}.cs` | events folded into the shared presenter with a dirty version; one turn at a time, abort ≠ exit, a spent budget pauses and `/continue` resumes, `Ctrl+D` only from an empty composer; seventeen commands named once and served to both the palette and `/help`, with both surfaces asserted against the console's own list; a shell that gives dialogs the keyboard first, then the composer, then the loop |
-| Surface and run loop | `src/SharpCoreAgent.Cli/Tui/{SurfaceSelection,TuiChatCommand,TuiApprovalBroker}.cs` | one decision for Console/Plain/Json/Tui (`--no-tui` is a veto, a redirected stream or `TERM=dumb` falls back), a poll loop that paints on a dirty transcript and reads on a waiting key, resize as a new grid, and an approval broker so the agent's question is the panel's dialog — attached for the run, detached after it, denying until then |
+| Surface and run loop | `src/SharpCoreAgent.Cli/Tui/{SurfaceSelection,TuiChatCommand,TuiApprovalBroker,TuiSessionActions,TuiKeyMapFile,TuiAgentTurnRunner}.cs` | one decision for Console/Plain/Json/Tui (`--no-tui` is a veto, a redirected stream or `TERM=dumb` falls back), a poll loop that paints on a dirty transcript and reads on a waiting key, resize as a new grid, an approval broker so the agent's question is the panel's dialog, and the session-scoped commands (`/model`, `/roles`, `/compact`, `/budget`, `/usage`, `/cost`, `/files`, `/session`, `/roots`) answered into the transcript from the same reports the console prints |
 
 **What is not wired yet.** The CLI still renders with `ConsoleObserver`. The full-screen session, the
 `--no-tui`/`--plain`/`--theme`/`--keymap` flags and the composer arrive with phase 8 of the round, and the
@@ -1187,16 +1187,17 @@ the second duplicates settings that would drift.
 ## Project status
 
 - `specs/061-cline-parity` — **in progress**. Phase 0's first eight slices have landed, and the ninth is
-  half in: the `Transcript` presenter, the `Tui` primitives, the block renderers with a registry, layout and
-  the frame renderer, markdown with a code highlighter, a diff card, the composer, the dialogs behind a focus
-  trap, the loop (observer, command registry served to the palette and `/help`, abort ≠ exit, budget pause,
-  `Ctrl+D` rules) and now the surface: `--tui` runs a real full-screen session — `TuiChatCommand` drives the
-  terminal, `TuiApprovalBroker` makes the approval question a panel, `--theme`/`--keymap`/`--plain`/`--no-tui`
-  are parsed, and a redirected stream or `TERM=dumb` falls back to the console. The suite is **2,229 tests**
-  (2,227 passing, 2 deliberate skips) at **zero compiler warnings**, with the product at **84.0% line
-  coverage** (floor in `eng/coverage-baseline.json`, enforced by `eng/coverage-check.ps1`). Still ahead: moving
-  the console loop out of `ChatCommand`, porting the twelve commands that need its session/checkpoint/MCP
-  plumbing, and the plain-renderer parity goldens. The console renderer remains the default surface.
+  most of the way: the `Transcript` presenter, the `Tui` primitives, the block renderers with a registry,
+  layout and the frame renderer, markdown with a code highlighter, a diff card, the composer, the dialogs
+  behind a focus trap, the loop, and the surface — `--tui` runs a real full-screen session in which the
+  session-scoped commands (`/model`, `/roles`, `/compact`, `/budget`, `/usage`, `/cost`, `/files`, `/session`,
+  `/roots`) answer from the same reports the console prints, approval is a panel rather than a prompt, and
+  `--theme`/`--keymap`/`--plain`/`--no-tui` are parsed with a redirected stream or `TERM=dumb` falling back.
+  The suite is **2,247 tests** (2,245 passing, 2 deliberate skips) at **zero compiler warnings**, with the
+  product at **84.2% line coverage** (floor in `eng/coverage-baseline.json`, enforced by
+  `eng/coverage-check.ps1`). Still ahead: moving the console loop out of `ChatCommand` (two pieces already
+  left it), `/review` and `/undo` in the panel, and the plain-renderer parity goldens. The console renderer
+  remains the default surface.
 - `specs/001-coding-agent-core` — the agent loop, providers, tools, sessions and CLI are implemented
   and covered by the test suite (no compiler warnings and no open Sonar findings).
 - `specs/002-code-evidence-index` — M0–M3 are complete: the index foundations (schema, file scanner,

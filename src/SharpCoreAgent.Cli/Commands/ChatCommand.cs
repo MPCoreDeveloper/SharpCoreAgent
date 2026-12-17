@@ -607,9 +607,15 @@ internal static class ChatCommand
     {
         var theme = ThemeCatalog.Resolve(cli.ThemeId);
         var terminal = new ConsoleTerminal();
-        var keys = LoadKeyMap(cli.KeyMapPath, Console.Error);
-        var observer = new TuiObserver(new TranscriptBuilder());
-        var loop = new TuiChatLoop(observer, new AgentTurnRunner(provider, cli, agent, session, scope));
+        var keys = TuiKeyMapFile.Load(cli.KeyMapPath, Console.Error);
+        var transcript = new TranscriptBuilder();
+        var observer = new TuiObserver(transcript);
+        AgentReport? lastReport = null;
+        var runner = new TuiAgentTurnRunner(
+            (prompt, observer2, token) => new ValueTask<AgentReport>(RunTurnAsync(provider, cli, agent, session, prompt, observer2, scope)),
+            report => lastReport = report);
+        var actions = new TuiSessionActions(session, cli, path, transcript, () => lastReport);
+        var loop = new TuiChatLoop(observer, runner, registry: null, commands: actions);
         var status = TuiChatCommand.Status(workspaceRoot, session.ActiveModel, session.Mode, session.Approval);
         var shell = new TuiShell(loop, theme, status, keys);
 
@@ -635,80 +641,7 @@ internal static class ChatCommand
         return loop.PausedForBudget && exit == ExitCodes.Success ? ExitCodes.Budget : exit;
     }
 
-    /// <summary>
-    /// Reads the key map a <c>--keymap</c> flag names.
-    /// </summary>
-    /// <param name="path">The file, or null for the shipped map.</param>
-    /// <param name="error">Where a bad line is reported.</param>
-    /// <returns>The map; the shipped one when no file was named or the file cannot be used.</returns>
-    /// <remarks>
-    /// A key map file is a convenience, so a broken one must not cost the session: the errors are printed and
-    /// the defaults stay in force, which is the same fail-open rule the settings file follows.
-    /// </remarks>
-    private static KeyMap LoadKeyMap(string? path, TextWriter error)
-    {
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-        {
-            return KeyMap.Default;
-        }
 
-        try
-        {
-            var overrides = File.ReadAllLines(path)
-                .Select(line => line.Trim())
-                .Where(line => line.Length > 0 && !line.StartsWith('#'))
-                .Select(line => line.Split('=', 2, StringSplitOptions.TrimEntries))
-                .Where(parts => parts.Length == 2)
-                .Select(parts => KeyValuePair.Create(parts[0], parts[1]))
-                .ToArray();
-
-            var map = KeyMap.Parse(overrides, out var errors);
-            foreach (var message in errors)
-            {
-                error.WriteLine($"warning: keymap: {message}");
-            }
-
-            return map;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            error.WriteLine($"warning: keymap '{path}' could not be read: {ex.Message}");
-            return KeyMap.Default;
-        }
-    }
-
-    /// <summary>
-    /// Runs a prompt through the agent on the full-screen session's behalf.
-    /// </summary>
-    /// <remarks>
-    /// The mapping from <see cref="AgentOutcome"/> to <see cref="ChatTurnStatus"/> is the whole content: the
-    /// screen has to tell "the budget ran out" (a pause the developer can resume) from "the provider failed"
-    /// (an error) and from "the developer stopped it" (neither).
-    /// </remarks>
-    private sealed class AgentTurnRunner(
-        IServiceProvider provider,
-        CliOptions cli,
-        CodingAgent agent,
-        AgentSession session,
-        CancellationScope scope) : IChatTurnRunner
-    {
-        public async ValueTask<ChatTurnResult> RunAsync(
-            string prompt,
-            IAgentObserver observer,
-            CancellationToken cancellationToken)
-        {
-            var report = await RunTurnAsync(provider, cli, agent, session, prompt, observer, scope)
-                .ConfigureAwait(false);
-
-            return report.Outcome switch
-            {
-                AgentOutcome.Completed => new ChatTurnResult(ChatTurnStatus.Completed),
-                AgentOutcome.BudgetExhausted => new ChatTurnResult(ChatTurnStatus.BudgetExhausted),
-                AgentOutcome.Cancelled => new ChatTurnResult(ChatTurnStatus.Aborted),
-                _ => new ChatTurnResult(ChatTurnStatus.Failed, report.Detail),
-            };
-        }
-    }
 
     /// <summary>
     /// Runs <c>/review</c>: one read-only turn on the reviewer's model, inside this transcript.

@@ -311,12 +311,14 @@ what the architecture tests police for the rest of the program.
 - [x] **T047** [US1] `Cli/Tui/TuiChatLoop.cs`: every existing slash command reimplemented against the
       presenter — `/help`, `/model`, `/roles`, `/review`, `/approval`, `/mode`, `/compact`, `/budget`,
       `/continue`, `/usage`, `/cost`, `/files`, `/undo`, `/session`, `/roots`, `/exit` — plus `/theme`.
-      `/help` is generated from the same registry the palette uses. **As built partially**:
-      `TuiCommandRegistry` names all seventeen (plus `/theme`) once and serves the palette *and* `/help`;
-      `/help`, `/mode`, `/approval`, `/continue` and `/exit` are implemented against the transcript. The
-      other twelve dispatch to a notice that names them as still console-only — they need the subsystems
-      `ChatCommand` owns, so wiring them is the same slice as T049. Every name is also asserted to exist in
-      `HelpText.ChatCommands`, so the two surfaces cannot drift while the port is in progress.
+      `/help` is generated from the same registry the palette uses. **As built, second pass**: nine of the
+      twelve now answer in the panel through `TuiSessionActions` — `/model` (report, switch by
+      `provider:model`, alias or refusal), `/roles`, `/compact`, `/budget` (show, set, `+n`, unlimited),
+      `/usage`, `/cost` (the same `CostReport` and dated price table the console uses), `/files` (the last
+      turn's report), `/session` and `/roots` — and `/help`, `/mode`, `/approval`, `/continue` and `/exit`
+      were already the loop's. Only `/review` and `/undo` still say they run in the console, because they
+      need the agent's reviewer turn and the checkpoint journal rather than the session. Every name is also
+      asserted to exist in `HelpText.ChatCommands`, so the two surfaces cannot drift.
 - [x] **T048** [US1] `Cli/Tui/TuiObserver.cs`: maps `AgentEvent` into the builder and marks regions
       dirty; never blocks the HTTP stream longer than one frame; ignores an unknown future event. **As
       built**: forwards to `TranscriptBuilder` (the shared fold) and tracks the version the last frame drew,
@@ -335,7 +337,11 @@ what the architecture tests police for the rest of the program.
       `AgentOutcome` to the loop's `ChatTurnStatus`. What remains: moving the console loop *out* of
       `ChatCommand` (it is still there, and still the path for every other surface), and porting the twelve
       commands that need its plumbing. `ChatCommand` and `CliHost` therefore carry a legacy coverage floor in
-      `eng/coverage-baseline.json` — their new lines are tested, the 76 KB around them is not yet.
+      `eng/coverage-baseline.json` — their new lines are tested, the 76 KB around them is not yet. **Second
+      pass**: the extraction has started in the other direction — `TuiKeyMapFile` and `TuiAgentTurnRunner`
+      moved out of `ChatCommand` into the TUI folder, each with its own tests, which took the class from 67.7%
+      to 71.0% by removing untested lines rather than adding exceptions. The console loop itself is still
+      there, and so is the legacy floor.
 - [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
       fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
       same script drives the TUI and produces the same transcript items. **Still deferred**: the transcript
