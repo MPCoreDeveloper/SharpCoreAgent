@@ -986,7 +986,7 @@ internal static class ChatCommand
 
         if (Is(command, "/roles"))
         {
-            PrintRoles(cli, session, theme);
+            SessionReports.PrintRoles(cli, session, theme, Console.Out);
             return (true, last);
         }
 
@@ -1245,28 +1245,6 @@ internal static class ChatCommand
         Console.Error.WriteLine($"{theme.Dim("model:")} {model.QualifiedName} {theme.Dim($"({why})")}");
     }
 
-    /// <summary>
-    /// Prints <c>/roles</c>: the model each role runs on.
-    /// </summary>
-    /// <param name="cli">The command line, which holds the roles.</param>
-    /// <param name="session">The conversation, for the model a role without one falls back to.</param>
-    /// <param name="theme">The palette the labels are rendered with.</param>
-    /// <remarks>
-    /// A role nobody named is reported with the model the conversation is on and the word "session", because
-    /// "not set" and "set to the same model" would otherwise look identical on screen and be very different
-    /// after the next <c>/model</c>.
-    /// </remarks>
-    private static void PrintRoles(CliOptions cli, AgentSession session, AnsiTheme theme)
-    {
-        foreach (var role in AgentRoles.All)
-        {
-            var value = AgentRoles.For(cli, role) is { } model
-                ? theme.Strong(model.QualifiedName)
-                : string.Concat(theme.Dim(session.ActiveModel.QualifiedName), theme.Dim(" (session model)"));
-
-            Console.Out.WriteLine($"{theme.Dim(AgentRoles.Label(role).PadRight(7))} {value}");
-        }
-    }
 
     /// <summary>
     /// Applies <c>/model</c>, which takes a bare identifier or a <c>provider:id</c> pair.

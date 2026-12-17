@@ -349,7 +349,11 @@ what the architecture tests police for the rest of the program.
       there, and so is the legacy floor. **Third pass**: the loop's *policies* have started to leave too —
       `Sessions/ChatBudgetPolicy` now owns "which spend ends a request", "when to warn at four fifths" and
       "what an answer means", with 21 cases that the loop around them could never have (an iteration budget
-      is not a token budget; Enter means yes).
+      is not a token budget; Enter means yes). **Fourth pass**: the first *report* has left the class too —
+      `Sessions/SessionReports.PrintRoles` — and it immediately hit the architecture rule that confines
+      `Console` to an allow-list, which is the rule working: the method took a `TextWriter` instead of a
+      global, so it is testable with a `StringWriter` and the allow-list did not have to grow. The remaining
+      reports (`/usage`, `/cost`, `/files`, `/budget`'s printers) follow the same shape.
 - [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
       fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
       same script drives the TUI and produces the same transcript items. **Still deferred**: the transcript
