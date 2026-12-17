@@ -143,9 +143,19 @@ try {
         # to have no tests yet, so it has to be in the list.
         $untracked = & git ls-files --others --exclude-standard -- '*.cs' 2>$null
 
-        $changed = @($committed + $working + $untracked | Where-Object {
-            $_ -and $_ -like 'src/*' -and $_ -notmatch '\.g\.cs$' -and $_ -notmatch '\.Designer\.cs$'
-        } | Sort-Object -Unique)
+        # `@()` around each side is the actual fix, not a style choice: a git query with exactly one result
+        # arrives as a single string, and `string + string` concatenates without a separator — which is how
+        # three paths once became "ChatCommand.cssrc/...". Arrays add element-wise.
+        $changed = @()
+        foreach ($entry in @($committed) + @($working) + @($untracked)) {
+            foreach ($path in ($entry -split "`r?`n")) {
+                if ($path -and $path -like 'src/*' -and $path -notmatch '\.g\.cs$' -and $path -notmatch '\.Designer\.cs$') {
+                    $changed += $path
+                }
+            }
+        }
+
+        $changed = @($changed | Sort-Object -Unique)
 
         if ($changed.Count -eq 0) {
             Write-Host "no source files changed since $Baseline; only the product floor applies" -ForegroundColor Yellow

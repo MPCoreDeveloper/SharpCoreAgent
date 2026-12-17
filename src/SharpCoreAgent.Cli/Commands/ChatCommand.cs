@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using SharpCoreAgent.Application;
 using SharpCoreAgent.Application.Transcript;
+using SharpCoreAgent.Cli.Sessions;
 using SharpCoreAgent.Cli.Tui;
 using SharpCoreAgent.Domain;
 using SharpCoreAgent.Domain.Agents;
@@ -414,7 +415,7 @@ internal static class ChatCommand
                     return ExitCodes.SessionIo;
                 }
 
-                if (!IsSessionBudgetSpent(last))
+                if (!ChatBudgetPolicy.IsSessionBudgetSpent(last))
                 {
                     warned = await WarnWhenCloseAsync(session, cli, theme, scope, warned).ConfigureAwait(false);
                     if (last.Outcome == AgentOutcome.BudgetExhausted)
@@ -1567,19 +1568,7 @@ internal static class ChatCommand
     /// <summary>The smallest ceiling <c>/budget</c> accepts, matching the floor on <c>--max-total-tokens</c>.</summary>
     private const long MinimumCeiling = 1_000;
 
-    /// <summary>
-    /// Answers whether a turn ended because the session's token budget ran out.
-    /// </summary>
-    /// <param name="report">The turn's report.</param>
-    /// <returns><see langword="true"/> when more tokens would let the same request continue.</returns>
-    /// <remarks>
-    /// The outcome alone is not enough: an iteration budget and a wall-clock timeout report the same
-    /// <see cref="AgentOutcome.BudgetExhausted"/>, and offering tokens for those would loop forever. The detail is the
-    /// only place the loop names which budget it spent, so it is read here and nowhere else.
-    /// </remarks>
-    private static bool IsSessionBudgetSpent(AgentReport report) =>
-        report.Outcome == AgentOutcome.BudgetExhausted
-        && report.Detail?.Contains("session token budget", StringComparison.Ordinal) == true;
+
 
     /// <summary>
     /// Warns once when the session is close to spending its budget.
@@ -1601,32 +1590,15 @@ internal static class ChatCommand
         CancellationScope scope,
         bool warned)
     {
-        if (warned || cli.Quiet)
-        {
-            return warned;
-        }
-
         var ceiling = session.MaxTotalTokens ?? cli.MaxTotalTokens;
-        if (ceiling <= 0 || ceiling == long.MaxValue)
-        {
-            return warned;
-        }
-
-        var fraction = (double)session.TokensSpent / ceiling;
-        if (fraction < 0.8)
+        if (!ChatBudgetPolicy.ShouldWarn(session.TokensSpent, session.MaxTotalTokens, cli.MaxTotalTokens, warned, cli.Quiet))
         {
             return warned;
         }
 
         // Past the ceiling the warning would read as a rounding note, and the honest message is that the next request
         // will be refused — the answer in hand is still worth printing, which is why the turn was allowed to finish.
-        var message = session.TokensSpent >= ceiling
-            ? string.Create(
-                CultureInfo.InvariantCulture,
-                $"! the session budget is spent ({session.TokensSpent:n0} of {ceiling:n0} tokens); the next request needs '/budget +{cli.MaxTotalTokens:n0}'")
-            : string.Create(
-                CultureInfo.InvariantCulture,
-                $"! {(int)(fraction * 100)}% of the session budget is spent ({session.TokensSpent:n0} of {ceiling:n0} tokens); '/budget +{cli.MaxTotalTokens:n0}' raises it");
+        var message = ChatBudgetPolicy.Warn(session.TokensSpent, ceiling, cli.MaxTotalTokens);
 
         await WriteErrorLineAsync(theme.Warning(message), scope.ExitToken).ConfigureAwait(false);
 
@@ -1701,7 +1673,7 @@ internal static class ChatCommand
         }
 
         var trimmed = answer.Trim();
-        if (trimmed.Length > 0 && !Is(trimmed, "y") && !Is(trimmed, "yes"))
+        if (trimmed.Length > 0 && !ChatBudgetPolicy.IsYes(trimmed))
         {
             // The hint names both doors: `/continue` for the same request, `/budget` for a ceiling the developer picks,
             // and neither is an exit.

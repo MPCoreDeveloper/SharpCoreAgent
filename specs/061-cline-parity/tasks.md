@@ -346,7 +346,10 @@ what the architecture tests police for the rest of the program.
       pass**: the extraction has started in the other direction — `TuiKeyMapFile` and `TuiAgentTurnRunner`
       moved out of `ChatCommand` into the TUI folder, each with its own tests, which took the class from 67.7%
       to 71.0% by removing untested lines rather than adding exceptions. The console loop itself is still
-      there, and so is the legacy floor.
+      there, and so is the legacy floor. **Third pass**: the loop's *policies* have started to leave too —
+      `Sessions/ChatBudgetPolicy` now owns "which spend ends a request", "when to warn at four fifths" and
+      "what an answer means", with 21 cases that the loop around them could never have (an iteration budget
+      is not a token budget; Enter means yes).
 - [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
       fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
       same script drives the TUI and produces the same transcript items. **Still deferred**: the transcript
