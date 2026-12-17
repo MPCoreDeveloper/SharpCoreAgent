@@ -711,7 +711,7 @@ decide whether a slice ships, and three of them are automation rather than revie
 | Gate | Threshold | Measured by | Fails in |
 |---|---|---|---|
 | Coverage of changed code | ≥ 90% lines | `dotnet test --coverage`, then `eng/coverage-check.ps1` (git decides which files are "changed") | `ci.yml`'s coverage step, on every pull request; SonarCloud's new-code measure on the same run |
-| Coverage of the product | 90%, climbing; **83.9%** at the P0 phase-6 close (24,597 / 29,334 lines, excluding `eng/` tooling and the test MCP fixture) | the same Cobertura report | `eng/coverage-check.ps1` against the floor in `eng/coverage-baseline.json`: a phase cannot lower it |
+| Coverage of the product | 90%, climbing; **84.0%** at the P0 phase-7 close (25,023 / 29,779 lines, excluding `eng/` tooling and the test MCP fixture) | the same Cobertura report | `eng/coverage-check.ps1` against the floor in `eng/coverage-baseline.json`: a phase cannot lower it |
 | Security | rating **A**, 0 vulnerabilities, 0 unreviewed hotspots | SonarCloud | the Sonar quality gate |
 
 Two honest notes about those numbers.

@@ -255,26 +255,49 @@ what the architecture tests police for the rest of the program.
       existing `.dll` — the same shape the fourth case already handled. Verified by running the suite from a
       different working directory (`dotnet <tests>.dll` from `%TEMP%`), which reproduced the failure before
       the fix and passes after it.
-- [ ] **T039** Phase close: Release build 0 warnings, full suite green.
 
 ## Phase 7 — Dialogs
 
-- [ ] **T040** [P] `Cli/Tui/Dialogs/Dialog.cs`: modal panel on a dimmed backdrop, focus trap, `Esc` to
+- [x] **T040** [P] `Cli/Tui/Dialogs/Dialog.cs`: modal panel on a dimmed backdrop, focus trap, `Esc` to
       close, a key router that gives the focused dialog first refusal, and a renderer that never paints a
-      cell outside its rectangle.
-- [ ] **T041** [P] `Cli/Tui/Dialogs/ApprovalDialog.cs` + `Cli/Tui/TuiApprover.cs`: tool name, target,
+      cell outside its rectangle. **As built**: `Dialog` (title, body at a width, key handling, ended-once
+      result), `DialogHost` (a stack where a focused dialog consumes *every* key, `Esc` cancels and can never
+      accept, a non-dismissible question survives it), `DialogRenderer` (measure, dim the cells outside the
+      panel while keeping their glyphs, fill, border with the title in it, one clip for every write) and
+      `DialogRect`. Borders follow `Glyphs.IsAscii`.
+- [x] **T041** [P] `Cli/Tui/Dialogs/ApprovalDialog.cs` + `Cli/Tui/TuiApprover.cs`: tool name, target,
       summary, the diff preview when `IToolPreview` supplied one, keys `y`/`t`/`a`/`n` (default `n`), and
       an awaitable result that denies on cancellation. P0 carries today's three outcomes; categories
-      arrive in P2.
-- [ ] **T042** [P] `Cli/Tui/Dialogs/CommandPalette.cs`: fuzzy filter over the command registry, the key
-      binding shown per entry, `Esc`/`Enter`, and no command that the session cannot run.
-- [ ] **T043** [P] `Cli/Tui/Dialogs/{ThemePicker,ModelPicker,SessionPicker,HelpDialog}.cs`: live theme
+      arrive in P2. **As built**: `Request.Preview` (already on `ToolApprovalRequest`) is rendered with
+      `+`/`-`/`@@` emphasis and collapses after 12 rows; without one the arguments wrap as the detail.
+      `Enter` denies, `Esc` denies through an overridden `Cancel`, and `TuiApprover` maps a cancelled prompt
+      to `Denied` — the port's contract, tested directly.
+- [x] **T042** [P] `Cli/Tui/Dialogs/CommandPalette.cs`: fuzzy filter over the command registry, the key
+      binding shown per entry, `Esc`/`Enter`, and no command that the session cannot run. **As built**:
+      case-insensitive subsequence over command and description, registry order preserved (a list that
+      re-sorts between keystrokes runs something else on the second `Enter`), disabled entries dropped in the
+      constructor, wrapping cursor, a window that follows it past eight rows, `Chosen` only once accepted.
+- [x] **T043** [P] `Cli/Tui/Dialogs/{ThemePicker,ModelPicker,SessionPicker,HelpDialog}.cs`: live theme
       preview, model list from `ModelCatalog` (capabilities spelled out), session list from the session
-      store, and help rendered from `HelpText` rather than a second copy.
-- [ ] **T044** [P] `tests/.../Tui/DialogTests.cs`: every action reachable by keyboard; `Esc` never
+      store, and help rendered from `HelpText` rather than a second copy. **As built** as one
+      `ListPickerDialog` plus `PickerDialogs` factories (theme previews through the caller and restores the
+      palette in force on `Esc`; model details read `128k ctx · thinking · images` from `ModelDescriptor`;
+      sessions are the store's own row shape), and `HelpDialog` classifies `HelpText.ChatCommands` into
+      commands, headings and prose with scrolling.
+- [x] **T044** [P] `tests/.../Tui/DialogTests.cs`: every action reachable by keyboard; `Esc` never
       approves; an approval answered by cancellation is a denial; palette filtering is stable and
-      case-insensitive; the theme preview restores on `Esc`.
-- [ ] **T045** Phase close: Release build 0 warnings, full suite green.
+      case-insensitive; the theme preview restores on `Esc`. **As built**: 72 cases across
+      `DialogTests`, `DialogPaletteTests`, `PickerTests` and `DialogRendererTests`, including the renderer's
+      two measurable rules (nothing outside the rectangle loses a glyph; body text stops before the border)
+      and `HelpDialog.Create()` reading the CLI's own text.
+- [x] **T045** Phase close: Release build **0 warnings** (whole solution, `-m:1`); full suite **2,176 total,
+      2,175 succeeded, 1 skipped (pre-existing latency harness), 0 failed**; product line coverage **84.0%**
+      (25,023/29,779) and every new dialog file at or above 90% (`Dialog.cs`, `PickerDialogs.cs`,
+      `PickerFactories.cs`, `TuiApprover.cs` at 100%; `ApprovalDialog` 94.5%, `CommandPalette` 94.4%,
+      `DialogRenderer` 95.5%, `HelpDialog` 92.1%) — checked by `eng/coverage-check.ps1` against the raised
+      84.0 floor. Two pre-existing flakes the full run exposed are fixed: process-wide environment variables
+      now share one non-parallel test collection (`ProcessEnvironmentCollection`), and a background-command
+      test no longer races a process that can finish before the tool's first read.
 
 ## Phase 8 — Loop wiring and mode parity
 

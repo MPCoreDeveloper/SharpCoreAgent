@@ -61,7 +61,7 @@ C# rather than porting the TypeScript stack. The program — a full-screen termi
 desktop shell and the capability rounds (rules, skills, approvals, history, teams, schedules) — is planned as
 rounds P0–P8 in [`specs/061-cline-parity`](specs/061-cline-parity/plan.md).
 
-**What is in the tree today** (P0, phases 1–6):
+**What is in the tree today** (P0, phases 1–7):
 
 | Area | Source | What it does |
 |---|---|---|
@@ -70,6 +70,7 @@ rounds P0–P8 in [`specs/061-cline-parity`](specs/061-cline-parity/plan.md).
 | Terminal | same folder | `ITerminal`/`ConsoleTerminal` (the only type that touches `Console`), a validated key map with the documented defaults, and a host that restores the alternate screen, cursor and paste mode on exit and on a crash |
 | Blocks and frame | same folder | block renderers behind a registry (one per item type, a duplicate or a missing one fails the build), a five-region layout that degrades with the window, markdown (headings, lists, quotes, tables, inline styles), a code highlighter for C#, JSON, shell, XML and diff, and a diff card with hunk line numbers and a 40+20 collapse |
 | Composer | same folder | a multi-line prompt with caret, selection, word and line motions, undo/redo, a 7-row ceiling that scrolls to the caret, history with de-duplication and `Ctrl+R` search, and a paste over 2,000 characters stored once behind an expandable marker |
+| Dialogs | `src/SharpCoreAgent.Cli/Tui/Dialogs/` | one modal model (title, body at a width, keys, ended once) behind a focus trap where `Esc` can only cancel; an approval that denies on `Enter`, on `Esc` and on cancellation; a palette filtered as you type in registry order; one picker with live theme preview and restore; help rendered from the CLI's own `HelpText`; a renderer that dims the backdrop and never paints outside its panel |
 
 **What is not wired yet.** The CLI still renders with `ConsoleObserver`. The full-screen session, the
 `--no-tui`/`--plain`/`--theme`/`--keymap` flags and the composer arrive with phase 8 of the round, and the
@@ -1183,14 +1184,16 @@ the second duplicates settings that would drift.
 
 ## Project status
 
-- `specs/061-cline-parity` — **in progress**. Phase 0's first six slices have landed: the `Transcript`
+- `specs/061-cline-parity` — **in progress**. Phase 0's first seven slices have landed: the `Transcript`
   presenter, the `Tui` primitives (cell-diff screen, eleven contrast-tested Cline palettes, width and colour
   lowering, terminal/key/host), block renderers with a registry, layout and the frame renderer, markdown with
-  a code highlighter, a diff card, and the composer with its history and paste marker. The suite is
-  **2,111 tests** (2,110 passing, 1 pre-existing skip) at
-  **zero compiler warnings**, and architecture plus C#-convention tests enforce the round's rules. The
-  dialogs and the loop wiring — the moment the full-screen session becomes what
-  `sharpcoreagent` actually shows — are the next phases; until then the CLI keeps its `ConsoleObserver`
+  a code highlighter, a diff card, the composer with its history and paste marker, and the dialogs — approval,
+  palette, theme/model/session pickers and help — behind a focus trap. The suite is
+  **2,176 tests** (2,175 passing, 1 pre-existing skip) at
+  **zero compiler warnings**, with the product at **84.0% line coverage** (the floor in
+  `eng/coverage-baseline.json`, enforced by `eng/coverage-check.ps1`), and architecture plus C#-convention
+  tests enforce the round's rules. The loop wiring — the moment the full-screen session becomes what
+  `sharpcoreagent` actually shows — is the next phase; until then the CLI keeps its `ConsoleObserver`
   renderer.
 - `specs/001-coding-agent-core` — the agent loop, providers, tools, sessions and CLI are implemented
   and covered by the test suite (no compiler warnings and no open Sonar findings).

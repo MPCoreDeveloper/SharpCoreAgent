@@ -4,6 +4,7 @@ using SharpCoreAgent.Domain.Errors;
 using SharpCoreAgent.Domain.Sessions;
 using SharpCoreAgent.Infrastructure.Credentials;
 using SharpCoreAgent.Tests.Cli;
+using SharpCoreAgent.Tests.Support;
 using Xunit;
 
 namespace SharpCoreAgent.Tests.Infrastructure;
@@ -17,6 +18,7 @@ namespace SharpCoreAgent.Tests.Infrastructure;
 /// because of a key that happens to be set on the machine running the build. <see cref="EnvironmentCredentialStore.FromFile"/>
 /// is the one entry point that reads a real file, and it is exercised against a temporary one.
 /// </remarks>
+[Collection(ProcessEnvironmentCollection.Name)]
 public sealed class CredentialStoreTests
 {
     private const string Key = "SHARPCOREAGENT_TEST_API_KEY";

@@ -5,6 +5,7 @@ using SharpCoreAgent.Domain.Errors;
 using SharpCoreAgent.Domain.Sessions;
 using SharpCoreAgent.Domain.Tools;
 using SharpCoreAgent.Infrastructure.Sessions;
+using SharpCoreAgent.Tests.Support;
 using Xunit;
 
 namespace SharpCoreAgent.Tests.Sessions;
@@ -13,6 +14,7 @@ namespace SharpCoreAgent.Tests.Sessions;
 /// The session file is the only durable artifact the tool produces, so the tests pin the two promises
 /// that make it trustworthy: it round-trips exactly, and it never contains a credential.
 /// </summary>
+[Collection(ProcessEnvironmentCollection.Name)]
 public sealed class SessionStoreTests
 {
     private static readonly DateTimeOffset Created = new(2026, 10, 23, 10, 15, 2, 184, TimeSpan.Zero);

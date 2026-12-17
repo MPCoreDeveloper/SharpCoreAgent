@@ -1,7 +1,7 @@
 {
   "comment": "The product line-coverage floor, in percent. Raise it when a phase closes higher; never lower it to make a red run green. Read by eng/coverage-check.ps1, recorded in specs/061-cline-parity/plan.md 9.1.",
-  "productLinePercent": 83.8,
+  "productLinePercent": 84.0,
   "recordedAt": "2026-12-17",
-  "recordedAtCommit": "phase 6 close (composer)",
+  "recordedAtCommit": "phase 7 close (dialogs)",
   "report": "TestResults/sonar/coverage.cobertura.xml"
 }

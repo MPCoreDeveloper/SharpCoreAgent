@@ -1,5 +1,6 @@
 using SharpCoreAgent.Domain.Tools;
 using SharpCoreAgent.Infrastructure.Tools;
+using SharpCoreAgent.Tests.Support;
 using Xunit;
 
 namespace SharpCoreAgent.Tests.Tools;
@@ -9,6 +10,7 @@ namespace SharpCoreAgent.Tests.Tools;
 /// on: the exit code is reported rather than thrown, a hung command is killed, the working directory is
 /// the workspace and credentials stay out of the child environment.
 /// </summary>
+[Collection(ProcessEnvironmentCollection.Name)]
 public sealed class RunShellCommandToolTests
 {
     [Fact]
@@ -233,12 +235,21 @@ public sealed class RunShellCommandToolTests
         var started = await new RunShellCommandTool(registry).ExecuteAsync(
             ToolTestWorkspace.Call(
                 "run_shell",
+                // A command this short can finish before the tool's first read, and then the result is the exit
+                // block rather than the id. Both are correct — what the loop needs is that neither is an error
+                // and that the exit code stays observable — so the assertion accepts the two shapes instead of
+                // racing the process.
                 ToolTestWorkspace.Args(new { command = "exit 4", wait_seconds = 0 })),
             sandbox.Context,
             TestContext.Current.CancellationToken);
 
         Assert.False(started.IsError);
-        Assert.Contains("running: sh-1", started.Content, StringComparison.Ordinal);
+        // A command this short can finish before the tool's first read, and then the result is the exit block
+// rather than the id; both are correct, so the assertion accepts the two shapes instead of racing.
+Assert.True(
+    started.Content.Contains("running: sh-1", StringComparison.Ordinal) ||
+    started.Content.Contains("exited 4", StringComparison.Ordinal),
+    $"a started command reports its id or its exit code, not neither: {started.Content}");
 
         // Waiting for the exit is what shell_output is for, and it is what makes the code observable.
         var read = await new ShellOutputTool(registry).ExecuteAsync(

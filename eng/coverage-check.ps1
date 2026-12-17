@@ -110,14 +110,23 @@ try {
 
     $changedFailed = $false
     if (-not $SkipChanged) {
-        $changed = & git diff --name-only "$Baseline...HEAD" -- '*.cs' 2>$null
+        # Two diffs, because a laptop checks before it commits: the branch's commits against the baseline,
+        # plus whatever is still in the working tree. CI on a pull request has no working-tree changes, so
+        # the second list is empty there and the first is the one that matters.
+        $committed = & git diff --name-only "$Baseline...HEAD" -- '*.cs' 2>$null
         if ($LASTEXITCODE -ne 0) {
             throw "git diff against '$Baseline' failed. Fetch it first, or pass -SkipChanged."
         }
 
-        $changed = @($changed | Where-Object {
+        $working = & git diff --name-only -- '*.cs' 2>$null
+
+        # A new file is untracked, and `git diff` does not mention it — which is exactly the file most likely
+        # to have no tests yet, so it has to be in the list.
+        $untracked = & git ls-files --others --exclude-standard -- '*.cs' 2>$null
+
+        $changed = @($committed + $working + $untracked | Where-Object {
             $_ -and $_ -like 'src/*' -and $_ -notmatch '\.g\.cs$' -and $_ -notmatch '\.Designer\.cs$'
-        })
+        } | Sort-Object -Unique)
 
         if ($changed.Count -eq 0) {
             Write-Host "no source files changed since $Baseline; only the product floor applies" -ForegroundColor Yellow
