@@ -61,7 +61,7 @@ C# rather than porting the TypeScript stack. The program — a full-screen termi
 desktop shell and the capability rounds (rules, skills, approvals, history, teams, schedules) — is planned as
 rounds P0–P8 in [`specs/061-cline-parity`](specs/061-cline-parity/plan.md).
 
-**What is in the tree today** (P0, phases 1–5):
+**What is in the tree today** (P0, phases 1–6):
 
 | Area | Source | What it does |
 |---|---|---|
@@ -69,6 +69,7 @@ rounds P0–P8 in [`specs/061-cline-parity`](specs/061-cline-parity/plan.md).
 | Screen and colour | `src/SharpCoreAgent.Cli/Tui/` | a cell buffer that emits only changed cells; text width in cells (CJK, emoji, combining); eleven Cline palettes with OKLAB-derived diff and dialog surfaces, contrast-tested; truecolor → 256 → 16 lowering |
 | Terminal | same folder | `ITerminal`/`ConsoleTerminal` (the only type that touches `Console`), a validated key map with the documented defaults, and a host that restores the alternate screen, cursor and paste mode on exit and on a crash |
 | Blocks and frame | same folder | block renderers behind a registry (one per item type, a duplicate or a missing one fails the build), a five-region layout that degrades with the window, markdown (headings, lists, quotes, tables, inline styles), a code highlighter for C#, JSON, shell, XML and diff, and a diff card with hunk line numbers and a 40+20 collapse |
+| Composer | same folder | a multi-line prompt with caret, selection, word and line motions, undo/redo, a 7-row ceiling that scrolls to the caret, history with de-duplication and `Ctrl+R` search, and a paste over 2,000 characters stored once behind an expandable marker |
 
 **What is not wired yet.** The CLI still renders with `ConsoleObserver`. The full-screen session, the
 `--no-tui`/`--plain`/`--theme`/`--keymap` flags and the composer arrive with phase 8 of the round, and the
@@ -1155,12 +1156,13 @@ the second duplicates settings that would drift.
 
 ## Project status
 
-- `specs/061-cline-parity` — **in progress**. Phase 0's first five slices have landed: the `Transcript`
+- `specs/061-cline-parity` — **in progress**. Phase 0's first six slices have landed: the `Transcript`
   presenter, the `Tui` primitives (cell-diff screen, eleven contrast-tested Cline palettes, width and colour
   lowering, terminal/key/host), block renderers with a registry, layout and the frame renderer, markdown with
-  a code highlighter, and a diff card. The suite is **2,091 tests** (2,090 passing, 1 pre-existing skip) at
+  a code highlighter, a diff card, and the composer with its history and paste marker. The suite is
+  **2,111 tests** (2,110 passing, 1 pre-existing skip) at
   **zero compiler warnings**, and architecture plus C#-convention tests enforce the round's rules. The
-  composer, the dialogs and the loop wiring — the moment the full-screen session becomes what
+  dialogs and the loop wiring — the moment the full-screen session becomes what
   `sharpcoreagent` actually shows — are the next phases; until then the CLI keeps its `ConsoleObserver`
   renderer.
 - `specs/001-coding-agent-core` — the agent loop, providers, tools, sessions and CLI are implemented

@@ -215,17 +215,28 @@ what the architecture tests police for the rest of the program.
 
 ## Phase 6 — Composer
 
-- [ ] **T035** [P] `Cli/Tui/Composer.cs`: multi-line buffer, cursor, selection, word-wise motion,
+- [x] **T035** [P] `Cli/Tui/Composer.cs`: multi-line buffer, cursor, selection, word-wise motion,
       undo/redo, Home/End, delete-word, a 7-row ceiling with internal scroll, and a placeholder that
-      carries the mode accent.
-- [ ] **T036** [P] `Cli/Tui/ComposerHistory.cs`: append-only history with de-duplication, `↑`/`↓` on the
-      first/last line, and `Ctrl+R` incremental search with a visible query row.
-- [ ] **T037** `Cli/Tui/Composer.cs`: bracketed paste as one operation, a large paste collapsed to an
+      carries the mode accent. **As built**: text + caret + anchor selection, rune-aware backspace/delete,
+      word and line motions that keep the column, `SelectAll`, undo/redo snapshots, and `Layout(width,
+      maxRows)` returning the visible rows, the caret row/column and the scroll offset (the placeholder is
+      painted by the renderer, which owns the accent).
+- [x] **T036** [P] `Cli/Tui/ComposerHistory.cs`: append-only history with de-duplication, `↑`/`↓` on the
+      first/last line, and `Ctrl+R` incremental search with a visible query row. **As built**: capacity,
+      consecutive-duplicate suppression, a draft kept while browsing, and `Search(query)` newest-first; the
+      arrow routing and the query row are the loop's job (phase 8).
+- [x] **T037** `Cli/Tui/Composer.cs`: bracketed paste as one operation, a large paste collapsed to an
       atomic marker with a stated byte count, and the completion hook that P1 fills (an `ICompleter`
-      seam with a no-op implementation in P0).
-- [ ] **T038** [P] `tests/.../Tui/ComposerTests.cs`: seeded random key sequences hold the invariants
+      seam with a no-op implementation in P0). **As built**: `Paste` inserts small text whole and stores a
+      paste over 2,000 characters once behind a `[paste #1: 2,500 chars]` marker that `ExpandedText`
+      resolves; `ICompleter`, `NullCompleter` and `CompletionPrefix` are the seam P1 fills.
+- [x] **T038** [P] `tests/.../Tui/ComposerTests.cs`: seeded random key sequences hold the invariants
       (text round-trips, cursor always in range, undo/redo identity, selection never inverted), plus the
-      7-row bound and the paste marker.
+      7-row bound and the paste marker. **As built**: 13 editing cases plus `ComposerLayoutAndHistoryTests`
+      (7): wrapping, scrolling to the caret, the 7-row ceiling, an 800-step seeded key sequence asserting the
+      invariants, history navigation/dedupe/draft, newest-first search, and blank-input rejection.
+- [x] **T039** Phase close: Release build **0 warnings** (whole solution, `-m:1`); full suite **2,111 total,
+      2,110 succeeded, 1 skipped (pre-existing latency harness), 0 failed**.
 - [ ] **T039** Phase close: Release build 0 warnings, full suite green.
 
 ## Phase 7 — Dialogs
