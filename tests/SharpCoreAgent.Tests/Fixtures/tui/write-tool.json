@@ -1,0 +1,7 @@
+{"type":"turn_started","model":"demo:demo-scripted"}
+{"type":"tool_started","callId":"demo-call-2","tool":"write_file","arguments":{"path":"notes.txt","content":"hello"}}
+{"type":"tool_finished","callId":"demo-call-2","tool":"write_file","ok":true,"summary":"wrote 5 bytes to notes.txt (overwritten)","ms":{duration}}
+{"type":"text_delta","text":"write_file succeeded. It "}
+{"type":"text_delta","text":"reported: wrote 5 bytes to "}
+{"type":"text_delta","text":"notes.txt (overwritten)"}
+{"type":"report","outcome":"completed","model":"demo:demo-scripted","iterations":2,"inputTokens":2776,"outputTokens":20,"files":["notes.txt"],"commands":[],"fallbacks":[],"detail":null,"unverified":false}

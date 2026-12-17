@@ -1,0 +1,8 @@
+{"type":"turn_started","model":"demo:demo-scripted"}
+{"type":"tool_started","callId":"demo-call-2","tool":"read_file","arguments":{"path":"README.md"}}
+{"type":"tool_finished","callId":"demo-call-2","tool":"read_file","ok":true,"summary":"1\u2502# Demo","ms":{duration}}
+{"type":"text_delta","text":"read_file succeeded. It "}
+{"type":"text_delta","text":"reported: 1\u2502# Demo\n   2\u2502\n   3\u2502A "}
+{"type":"text_delta","text":"file the scripted model can "}
+{"type":"text_delta","text":"read."}
+{"type":"report","outcome":"completed","model":"demo:demo-scripted","iterations":2,"inputTokens":2778,"outputTokens":24,"files":[],"commands":[],"fallbacks":[],"detail":null,"unverified":false}

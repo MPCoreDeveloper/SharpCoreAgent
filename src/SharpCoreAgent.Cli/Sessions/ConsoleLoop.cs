@@ -152,7 +152,9 @@ internal static class ConsoleLoop
         var turn = scope.BeginTurn();
         try
         {
-            await IndexCommand.RefreshAsync(provider, cli, cli.Quiet, output, turn).ConfigureAwait(false);
+            // A machine mode gets NDJSON and nothing else: the refresh line is chrome, so `--json` silences it
+            // exactly as `--quiet` does. A human line in the stream is what makes a consumer parse-fail on line 1.
+            await IndexCommand.RefreshAsync(provider, cli, cli.Quiet || cli.Json, output, turn).ConfigureAwait(false);
 
             return await agent.RunTurnAsync(session, prompt, observer, turn).ConfigureAwait(false);
         }

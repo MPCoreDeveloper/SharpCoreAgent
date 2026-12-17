@@ -28,9 +28,25 @@ approved; nothing here may grow a P1+ behaviour (no `@`-mentions, no policy cate
       line coverage **84,29 %** against the 84,0 floor in `eng/coverage-baseline.json`. The tool inventory and
       `models` output are the ones the README's tables carry at this commit; the guard rails below are what
       keep them from drifting.
-- [ ] **T002** Capture three demo transcripts as fixtures (`tests/SharpCoreAgent.Tests/Fixtures/tui/`):
+- [x] **T002** Capture three demo transcripts as fixtures (`tests/SharpCoreAgent.Tests/Fixtures/tui/`):
       a turn with a read tool, a turn with an edit + diff, a turn that fails. Store **both** the plain text
       (stdout) and the `--json` NDJSON for each; these are the byte-identical goldens T050 compares against.
+      **Captured, by running the CLI rather than by writing them down**: `DemoTranscriptFixturesTests` drives
+      `ChatCommand.ExecuteAsync` with `--provider demo` in a seeded temp workspace and compares stdout against
+      six files — `read-tool`, `write-tool`, `failing-tool`, each in `.txt` and `.json`. Two things are
+      normalised, and only two: the temp workspace path and a duration; everything else — the tool line, the
+      answer, the report — is the behaviour the fixture holds. Regeneration is `SHARPCOREAGENT_UPDATE_FIXTURES=1`
+      and the test says so in its own message, because a fixture that rewrites itself silently is a test that
+      agrees with whatever the code does. They were stable across two independent runs before being committed.
+      **Three findings came out of capturing them** — the point of a golden is what it forces you to look at:
+      (1) `chat --json` was accepted and even selected the JSON surface, but `ChatCommand` constructed its
+      observer with `json: false` hard-coded, so the flag did nothing; it now passes `cli.Json`.
+      (2) The index refresh printed a human line to stdout, which put `index · fresh (2 files, …)` on line 1 of
+      an NDJSON stream — a consumer parse-fails there; a machine mode now silences it exactly as `--quiet` does.
+      (3) The write scenario was captured as a **refusal** first, because the scripted stdin answered no
+      approval prompt: `write to notes.txt` under `--approval ask` is a denial, not an edit. It became the
+      edit case only when the scenario passed `--approval allow`, which is now written into the scenario list
+      with the reason beside it.
 - [ ] **T003** Add the developer-only switch the round needs: a `--dump-transcript` flag that prints the
       folded presenter items as JSON for one demo turn (internal, documented only in `HelpText`'s hidden
       section). It exists so `TranscriptBuilder` can be exercised before any renderer does.

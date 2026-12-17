@@ -131,7 +131,7 @@ internal static class ChatCommand
         var observer = new ConsoleObserver(
             Console.Out,
             Console.Error,
-            json: false,
+            json: cli.Json,
             cli.Quiet,
             theme,
             verbose: cli.Verbose,

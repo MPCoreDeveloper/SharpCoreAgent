@@ -1,0 +1,4 @@
+index · fresh (2 files, 2 passages, {duration})
+⏺ read_file {"path":"missing.txt"}
+  ⎿ error · {duration} · no file at 'missing.txt'
+read_file did not succeed: no file at 'missing.txt'

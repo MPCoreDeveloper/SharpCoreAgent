@@ -1,0 +1,6 @@
+index · fresh (2 files, 2 passages, {duration})
+⏺ read_file {"path":"README.md"}
+  ⎿ ok · {duration}
+read_file succeeded. It reported: 1│# Demo
+   2│
+   3│A file the scripted model can read.

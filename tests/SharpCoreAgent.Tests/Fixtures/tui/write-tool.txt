@@ -1,0 +1,4 @@
+index · fresh (2 files, 2 passages, {duration})
+⏺ write_file {"path":"notes.txt","content":"hello"}
+  ⎿ ok · {duration}
+write_file succeeded. It reported: wrote 5 bytes to notes.txt (overwritten)

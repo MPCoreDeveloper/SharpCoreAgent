@@ -1,0 +1,6 @@
+{"type":"turn_started","model":"demo:demo-scripted"}
+{"type":"tool_started","callId":"demo-call-2","tool":"read_file","arguments":{"path":"missing.txt"}}
+{"type":"tool_finished","callId":"demo-call-2","tool":"read_file","ok":false,"summary":"no file at \u0027missing.txt\u0027","ms":{duration}}
+{"type":"text_delta","text":"read_file did not succeed: no "}
+{"type":"text_delta","text":"file at \u0027missing.txt\u0027"}
+{"type":"report","outcome":"completed","model":"demo:demo-scripted","iterations":2,"inputTokens":2770,"outputTokens":14,"files":[],"commands":[],"fallbacks":[],"detail":null,"unverified":false}
