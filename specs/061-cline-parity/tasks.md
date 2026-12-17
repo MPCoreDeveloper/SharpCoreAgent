@@ -405,7 +405,15 @@ what the architecture tests police for the rest of the program.
       holds `ExecuteAsync`, the banner, `RunTuiAsync`, `OpenAsync`, `Configure`/`View`/`Persist`/`ApplyToSession`
       and the loop's control flow. Twelve cases in `ConsoleSubsystemsTests`; the file at 94,8 % — the one path
       left uncovered is the directory-enumeration failure, which needs a permissions setup Windows would not
-      grant a test.
+      grant a test. **Ninth pass, and the last of the rendering**: the banner is `Sessions/ConsoleBanner` —
+      the box, its row renderer, the path shortener and the workspace line — so the console surface now has
+      no drawing code in `ChatCommand` at all. `ChatCommand` is **640 lines**: `ExecuteAsync`, `OpenAsync`,
+      `RunLoopAsync`, `RunTuiAsync` and the `/config` settings owner. Four cases in `ConsoleBannerTests`,
+      including one that asserts every row of the box is the same width. **One recorded regression**: the
+      class's own coverage fell from 70,8 % to 67,8 % because covered code left with the banner, and the
+      floor in `eng/coverage-baseline.json` went from 68,0 to 67,5 with a reason beside it. What is still
+      uncovered there is `RunTuiAsync`, and the fix is a tenth pass that extracts it with an injected
+      `ITerminal` (the test double already exists) instead of lowering a number twice.
 - [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
       fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
       same script drives the TUI and produces the same transcript items. **Still deferred**: the transcript
