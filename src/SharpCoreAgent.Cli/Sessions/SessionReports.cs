@@ -184,4 +184,92 @@ internal static class SessionReports
     /// <param name="value">The count, if known.</param>
     /// <returns>The number, or "unknown".</returns>
     private static string Count(int? value) => value?.ToString(CultureInfo.InvariantCulture) ?? "unknown";
+
+    /// <summary>
+    /// Runs <c>/budget</c>: reports the ceiling, or replaces or raises it for this session.
+    /// </summary>
+    /// <param name="argument">The text after the command; empty reports.</param>
+    /// <param name="session">The conversation the ceiling belongs to.</param>
+    /// <param name="cli">The command line, for the default ceiling and the step to raise by.</param>
+    /// <param name="theme">The palette the confirmation is rendered with.</param>
+    /// <param name="output">Where the answer goes.</param>
+    /// <param name="error">Where a refusal or a warning goes; the console keeps stdout for answers.</param>
+    /// <remarks>
+    /// The value is not written to the settings file: a raised budget is a decision about this conversation, and
+    /// persisting it would quietly authorise the next one too. Two writers, not one, because a refusal is not an
+    /// answer: <c>/budget 5</c> below the floor and <c>/budget lots</c> both belong on stderr.
+    /// </remarks>
+    internal static void RunBudget(
+        string argument,
+        AgentSession session,
+        CliOptions cli,
+        AnsiTheme theme,
+        TextWriter output,
+        TextWriter error)
+    {
+        if (argument.Length == 0)
+        {
+            output.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{theme.Dim("budget:")} {BudgetText(session.MaxTotalTokens ?? cli.MaxTotalTokens)} ({session.TokensSpent:n0} spent)"));
+            return;
+        }
+
+        if (string.Equals(argument, "unlimited", StringComparison.OrdinalIgnoreCase))
+        {
+            session.MaxTotalTokens = long.MaxValue;
+            output.WriteLine($"{theme.Dim("budget:")} unlimited for this session");
+            return;
+        }
+
+        var raising = argument[0] == '+';
+        var digits = raising ? argument[1..].Trim() : argument;
+        if (long.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value > 0)
+        {
+            if (raising)
+            {
+                var raised = session.RaiseBudget(value, cli.MaxTotalTokens);
+                output.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{theme.Dim("budget:")} {BudgetText(raised)}"));
+                return;
+            }
+
+            if (value < ChatBudgetPolicy.MinimumCeiling)
+            {
+                error.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"budget: {value:n0} tokens would not pay for one request; the smallest ceiling is {ChatBudgetPolicy.MinimumCeiling:n0}"));
+                return;
+            }
+
+            session.MaxTotalTokens = value;
+            output.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{theme.Dim("budget:")} {BudgetText(value)}"));
+
+            if (value <= session.TokensSpent)
+            {
+                error.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"warning: {session.TokensSpent:n0} tokens are already spent, so the next turn stops as soon as it reports usage."));
+            }
+
+            return;
+        }
+
+        error.WriteLine("usage: /budget [<tokens>|+<tokens>|unlimited]");
+    }
+
+    /// <summary>
+    /// Renders a ceiling the way the banner, the summary and <c>/budget</c> all say it.
+    /// </summary>
+    /// <param name="ceiling">The ceiling, or null when the session has none of its own.</param>
+    /// <returns>The words for it.</returns>
+    internal static string BudgetText(long? ceiling) => ceiling switch
+    {
+        null => "default",
+        long.MaxValue => "unlimited",
+        var limit => string.Create(CultureInfo.InvariantCulture, $"{limit:n0} tokens"),
+    };
 }

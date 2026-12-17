@@ -25,6 +25,16 @@ internal static class ChatBudgetPolicy
     public const double WarnFraction = 0.8;
 
     /// <summary>
+    /// The smallest ceiling a developer may set, in tokens.
+    /// </summary>
+    /// <remarks>
+    /// A ceiling below the cost of one request is a session that cannot answer anything, which reads as a bug
+    /// rather than a limit. The command line's <c>--max-total-tokens</c> and <c>/budget</c> share this floor,
+    /// so the two ways of saying "spend at most this" cannot disagree.
+    /// </remarks>
+    public const long MinimumCeiling = 1_000;
+
+    /// <summary>
     /// Answers whether a turn stopped because the <em>session's token</em> budget ran out.
     /// </summary>
     /// <param name="report">The turn's report.</param>

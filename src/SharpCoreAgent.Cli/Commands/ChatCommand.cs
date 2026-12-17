@@ -190,7 +190,7 @@ internal static class ChatCommand
             ("model", session.ActiveModel.QualifiedName),
             ("approval", string.Create(
                 CultureInfo.InvariantCulture,
-                $"{Name(cli.Approval)} · mode {Name(cli.Mode)} · budget {BudgetText(session.MaxTotalTokens)}")),
+                $"{Name(cli.Approval)} · mode {Name(cli.Mode)} · budget {SessionReports.BudgetText(session.MaxTotalTokens)}")),
         };
 
         // A row only when something is attached, so a session without attachments prints the same banner it
@@ -1002,7 +1002,7 @@ internal static class ChatCommand
 
         if (Is(command, "/budget"))
         {
-            Budget(argument, session, cli, theme);
+            SessionReports.RunBudget(argument, session, cli, theme, Console.Out, Console.Error);
             return (true, last);
         }
 
@@ -1419,10 +1419,6 @@ internal static class ChatCommand
     /// </remarks>
     private const int BannerPathLength = 46;
 
-    /// <summary>The smallest ceiling <c>/budget</c> accepts, matching the floor on <c>--max-total-tokens</c>.</summary>
-    private const long MinimumCeiling = 1_000;
-
-
 
     /// <summary>
     /// Warns once when the session is close to spending its budget.
@@ -1494,7 +1490,7 @@ internal static class ChatCommand
         AnsiTheme theme,
         CancellationScope scope)
     {
-        var step = Math.Max(cli.MaxTotalTokens, MinimumCeiling);
+        var step = Math.Max(cli.MaxTotalTokens, ChatBudgetPolicy.MinimumCeiling);
 
         if (!Terminal.Interactive())
         {
@@ -1557,87 +1553,6 @@ internal static class ChatCommand
         /// <summary>Nobody can answer, or the input closed; leave with <see cref="ExitCodes.Budget"/>.</summary>
         Stop,
     }
-
-    /// <summary>
-    /// Runs <c>/budget</c>: reports the ceiling, or replaces or raises it for this session.
-    /// </summary>
-    /// <param name="argument">The text after the command; empty reports.</param>
-    /// <param name="session">The conversation the ceiling belongs to.</param>
-    /// <param name="cli">The command line, for the default ceiling and the step to raise by.</param>
-    /// <param name="theme">The palette the confirmation is rendered with.</param>
-    /// <remarks>
-    /// The value is not written to the settings file: a raised budget is a decision about this conversation, and
-    /// persisting it would quietly authorise the next one too.
-    /// </remarks>
-    private static void Budget(string argument, AgentSession session, CliOptions cli, AnsiTheme theme)
-    {
-        if (argument.Length == 0)
-        {
-            Console.Out.WriteLine(string.Create(
-                CultureInfo.InvariantCulture,
-                $"{theme.Dim("budget:")} {BudgetText(session.MaxTotalTokens ?? cli.MaxTotalTokens)} ({session.TokensSpent:n0} spent)"));
-            return;
-        }
-
-        if (Is(argument, "unlimited"))
-        {
-            session.MaxTotalTokens = long.MaxValue;
-            Console.Out.WriteLine($"{theme.Dim("budget:")} unlimited for this session");
-            return;
-        }
-
-        var raising = argument[0] == '+';
-        var digits = raising ? argument[1..].Trim() : argument;
-        if (long.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value > 0)
-        {
-            if (raising)
-            {
-                var raised = session.RaiseBudget(value, cli.MaxTotalTokens);
-                Console.Out.WriteLine(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"{theme.Dim("budget:")} {BudgetText(raised)}"));
-                return;
-            }
-
-            if (value < MinimumCeiling)
-            {
-                // The same floor the command line puts on --max-total-tokens: a ceiling below the cost of one request
-                // is a session that cannot answer anything, which reads as a bug rather than a limit.
-                Console.Error.WriteLine(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"budget: {value:n0} tokens would not pay for one request; the smallest ceiling is {MinimumCeiling:n0}"));
-                return;
-            }
-
-            session.MaxTotalTokens = value;
-            Console.Out.WriteLine(string.Create(
-                CultureInfo.InvariantCulture,
-                $"{theme.Dim("budget:")} {BudgetText(value)}"));
-
-            if (value <= session.TokensSpent)
-            {
-                Console.Error.WriteLine(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"warning: {session.TokensSpent:n0} tokens are already spent, so the next turn stops as soon as it reports usage."));
-            }
-
-            return;
-        }
-
-        Console.Error.WriteLine("usage: /budget [<tokens>|+<tokens>|unlimited]");
-    }
-
-    /// <summary>
-    /// Renders a ceiling the way the banner, the summary and <c>/budget</c> all say it.
-    /// </summary>
-    /// <param name="ceiling">The ceiling, or null when the session has none of its own.</param>
-    /// <returns>The words for it.</returns>
-    private static string BudgetText(long? ceiling) => ceiling switch
-    {
-        null => "default",
-        long.MaxValue => "unlimited",
-        var limit => string.Create(CultureInfo.InvariantCulture, $"{limit:n0} tokens"),
-    };
 
     /// <summary>
     /// Reads <c>/compact</c>'s optional window, clamped to a range that keeps a conversation usable.

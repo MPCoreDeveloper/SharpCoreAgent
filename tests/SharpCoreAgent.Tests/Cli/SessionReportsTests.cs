@@ -166,6 +166,113 @@ public sealed class SessionReportsTests
         Assert.Contains("dotnet test", text, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void BudgetReportsTheCeilingThatIsInForce()
+    {
+        using var workspace = ToolTestWorkspace.Create();
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        SessionReports.RunBudget(string.Empty, Session(workspace), CliOptions.Parse([], _ => null), AnsiTheme.Plain, output, error);
+
+        Assert.Contains("budget:", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("(0 spent)", output.ToString(), StringComparison.Ordinal);
+        Assert.Empty(error.ToString());
+    }
+
+    [Fact]
+    public void BudgetUnlimitedMakesTheCeilingTheLargestNumberRatherThanZero()
+    {
+        using var workspace = ToolTestWorkspace.Create();
+        var session = Session(workspace);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        SessionReports.RunBudget("unlimited", session, CliOptions.Parse([], _ => null), AnsiTheme.Plain, output, error);
+
+        Assert.Equal(long.MaxValue, session.MaxTotalTokens);
+        Assert.Contains("unlimited for this session", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BudgetRefusesACeilingThatWouldNotPayForOneRequest()
+    {
+        using var workspace = ToolTestWorkspace.Create();
+        var session = Session(workspace);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        SessionReports.RunBudget("5", session, CliOptions.Parse([], _ => null), AnsiTheme.Plain, output, error);
+
+        Assert.Null(session.MaxTotalTokens);
+        Assert.Contains("would not pay for one request", error.ToString(), StringComparison.Ordinal);
+        Assert.Empty(output.ToString());
+    }
+
+    [Fact]
+    public void BudgetWarnsWhenTheCeilingIsAlreadySpent()
+    {
+        using var workspace = ToolTestWorkspace.Create();
+        var session = Session(workspace);
+        session.RecordUsage("deepseek:deepseek-flash", new TokenUsage(1_200, 400));
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        SessionReports.RunBudget("1500", session, CliOptions.Parse([], _ => null), AnsiTheme.Plain, output, error);
+
+        Assert.Equal(1500, session.MaxTotalTokens);
+        Assert.Contains("1,600 tokens are already spent", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BudgetAcceptsACeilingAboveTheFloorWithoutAWarningWhenNothingIsSpent()
+    {
+        using var workspace = ToolTestWorkspace.Create();
+        var session = Session(workspace);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        SessionReports.RunBudget("2000", session, CliOptions.Parse([], _ => null), AnsiTheme.Plain, output, error);
+
+        Assert.Equal(2000, session.MaxTotalTokens);
+        Assert.Contains("2,000 tokens", output.ToString(), StringComparison.Ordinal);
+        Assert.Empty(error.ToString());
+    }
+
+    [Fact]
+    public void BudgetRaisesWhatIsAlreadyThereInsteadOfReplacingIt()
+    {
+        using var workspace = ToolTestWorkspace.Create();
+        var session = Session(workspace);
+        session.MaxTotalTokens = 50_000;
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        SessionReports.RunBudget("+5000", session, CliOptions.Parse([], _ => null), AnsiTheme.Plain, output, error);
+
+        Assert.Equal(55_000, session.MaxTotalTokens);
+        Assert.Contains("55,000 tokens", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BudgetSaysTheUsageForWordsItCannotRead()
+    {
+        using var workspace = ToolTestWorkspace.Create();
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        SessionReports.RunBudget("lots", Session(workspace), CliOptions.Parse([], _ => null), AnsiTheme.Plain, output, error);
+
+        Assert.Contains("usage: /budget [<tokens>|+<tokens>|unlimited]", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, "default")]
+    [InlineData(long.MaxValue, "unlimited")]
+    [InlineData(2_500L, "2,500 tokens")]
+    public void BudgetTextSaysACeilingTheWayTheBannerDoes(long? ceiling, string expected) =>
+        Assert.Equal(expected, SessionReports.BudgetText(ceiling));
+
     private static AgentSession Session(ToolTestWorkspace workspace) =>
         new(
             Workspace.Create(workspace.Root),
