@@ -1,7 +1,7 @@
 # Feature Specification: Cline parity — the look, the feel, the capabilities
 
 **Feature**: `061-cline-parity`
-**Status**: specified 2026-12-16 (research + plan only; no code written)
+**Status**: in progress - specified 2026-12-16, P0 landing in phases from `964baf1` (see `tasks.md` for the 78 tasks and which are still open; the Evidence section at the end states what is verified and what is not)
 **Input**: `D:\cline-main` (the Cline monorepo, Apache-2.0), read on 2026-12-16, and the repository owner's
 request: keep the look & feel and the capability set of today's Cline, but build it as modern C#
 (`net11.0`, C# 15) in SharpCoreAgent, with DeepSeek as the default provider.

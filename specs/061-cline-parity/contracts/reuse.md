@@ -5,8 +5,8 @@ uses it, and the test that would fail if the reuse were replaced by a second imp
 
 | Capability | Source (existing) | Used by | Proof |
 |---|---|---|---|
-| Unified diff text | `Domain/Text/UnifiedDiff.cs` | `DiffBlock` (P0 phase 5) | `DiffGoldenTests` parses the existing output; no second diff algorithm in `src/` |
-| Event stream and port | `Domain/Agents/AgentEvent.cs`, `IAgentObserver` | `TranscriptBuilder`, `TuiObserver`, `WebObserver` | `TranscriptBuilderTests`; `ArchitectureTests.ThePresenterImplementsTheObserverPort…` |
+| Unified diff text | `Domain/Text/UnifiedDiff.cs` | `DiffRenderer` over a `ToolCallItem` (P0 phase 5) | `SyntaxAndDiffTests` and `UnifiedDiffTests` parse the existing format; no second diff algorithm in `src/` (audited T063a) |
+| Event stream and port | `Domain/Agents/AgentEvent.cs`, `IAgentObserver` | `TranscriptBuilder`, `TuiObserver` (`WebObserver` is P5) | `TranscriptBuilderTests`; `ArchitectureTests.ThePresenterImplementsTheObserverPort…` |
 | Approval vocabulary | `Domain/Agents/Approval.cs` | `ApprovalItem`, `TuiApprover` (phase 7) | `TranscriptBuilderTests.AnApprovalStaysOpenUntilItIsAnswered` |
 | Session format | `Infrastructure/Sessions/JsonFileSessionStore.cs` | history/fork/export (P4) | `SessionStoreTests` stays green; no second writer |
 | Model metadata | `Infrastructure/Providers/ModelCatalog.cs` | model picker (phase 7), status bar | `ModelCatalogTests` |

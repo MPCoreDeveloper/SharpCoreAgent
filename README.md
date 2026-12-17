@@ -74,10 +74,11 @@ rounds P0–P8 in [`specs/061-cline-parity`](specs/061-cline-parity/plan.md).
 | Loop and commands | `src/SharpCoreAgent.Cli/Tui/{TuiObserver,TuiChatLoop,TuiCommands,TuiShell}.cs` | events folded into the shared presenter with a dirty version; one turn at a time, abort ≠ exit, a spent budget pauses and `/continue` resumes, `Ctrl+D` only from an empty composer; seventeen commands named once and served to both the palette and `/help`, with both surfaces asserted against the console's own list; a shell that gives dialogs the keyboard first, then the composer, then the loop |
 | Surface and run loop | `src/SharpCoreAgent.Cli/Tui/{SurfaceSelection,TuiChatCommand,TuiApprovalBroker,TuiSessionActions,TuiKeyMapFile,TuiAgentTurnRunner}.cs` | one decision for Console/Plain/Json/Tui (`--no-tui` is a veto, a redirected stream or `TERM=dumb` falls back), a poll loop that paints on a dirty transcript and reads on a waiting key, resize as a new grid, an approval broker so the agent's question is the panel's dialog, and the session-scoped commands (`/model`, `/roles`, `/compact`, `/budget`, `/usage`, `/cost`, `/files`, `/session`, `/roots`) answered into the transcript from the same reports the console prints |
 
-**What is not wired yet.** The CLI still renders with `ConsoleObserver`. The full-screen session, the
-`--no-tui`/`--plain`/`--theme`/`--keymap` flags and the composer arrive with phase 8 of the round, and the
-web and desktop surfaces are P5 and P8. Nothing above changes how `sharpcoreagent` behaves today; it is the
-foundation the next phases build on.
+**What is not wired yet.** The console surface is still what a plain terminal gets, and `--no-tui`/`--plain`
+choose it deliberately. The full-screen session is behind `--tui`, which is off by default; the composer, the
+palette and the dialogs are what that session is made of. Still open in the round: a plain renderer fed from
+the transcript (so the parity goldens can compare text), the terminal matrix, the colour/accessibility sweep
+and the budget measurements — `061-cline-parity/tasks.md` T050, T053, T054 and T055 name each one.
 
 The requirements, the architecture, the visual system and the task list are in
 [`spec.md`](specs/061-cline-parity/spec.md), [`plan.md`](specs/061-cline-parity/plan.md) and
@@ -1193,7 +1194,7 @@ the second duplicates settings that would drift.
   session-scoped commands (`/model`, `/roles`, `/compact`, `/budget`, `/usage`, `/cost`, `/files`, `/session`,
   `/roots`) answer from the same reports the console prints, approval is a panel rather than a prompt, and
   `--theme`/`--keymap`/`--plain`/`--no-tui` are parsed with a redirected stream or `TERM=dumb` falling back.
-  The suite is **2,283 tests** (2,280 passing, 3 deliberate skips) at **zero compiler warnings**, with the
+  The suite is **2,293 tests** (2,290 passing, 3 deliberate skips) at **zero compiler warnings**, with the
   product at **84.2% line coverage** (floor in `eng/coverage-baseline.json`, enforced by
   `eng/coverage-check.ps1`). All seventeen commands now work in the panel, `/review` and `/undo` included —
   the reviewer turn and the checkpoint journal moved into `TuiReviewer` and `TuiUndo` with their own tests.

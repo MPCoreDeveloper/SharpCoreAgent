@@ -53,6 +53,11 @@ settings file, its precedence and its exit code are in
 | `--mcp-sampling <policy>` | run, chat | `deny` | `deny`, `first` or `unrestricted`: whether a server may ask the session's model to sample; `first` admits one request per connection and `unrestricted` uses 10 calls and 100 000 input tokens per minute with 25 000 output tokens per call (009, 034). Refused on every other command |
 | `--client <name>` | mcp config | — | `claude`, `vscode`, `visualstudio` or `codex`: whose configuration the printed block is for; `visualstudio` and `claude` name the same `.mcp.json` under different keys, and `vs` is accepted for `visualstudio`; refused on every other command, and required — `mcp config` without it exits `2` (013, 022) |
 | `--write` | mcp config, ide | — | Merge the block into the file `--client` names instead of printing it, keeping every other key, server and entry field; an entry that already matches is not written, and a file that cannot be merged exits `7` untouched; refused on every other command, `--client codex` included (022). On `ide`, write the profile or the task instead of printing it, replacing the profile only when the command wrote it and merging the task by label (024) |
+| `--tui` | run, chat | off | Run the full-screen session; needs a terminal on both ends, and a redirected stream or `TERM=dumb` falls back to the console (061) |
+| `--no-tui` | run, chat | — | Force the console even when `--tui` is set elsewhere; a veto a later `--tui` cannot undo (061) |
+| `--plain` | run, chat | off | One linear line per event, for a pipe or a screen reader; outranks `--tui` (061) |
+| `--theme <id>` | run, chat | `auto` | A palette from `/theme`; a typo is refused rather than resolved to `auto` (061) |
+| `--keymap <file>` | run, chat | — | Override key bindings from a JSON file; a broken file warns and the defaults stay (061) |
 | `--approval <mode>` | run, chat | `ask` | `readonly`, `ask`, `allow` |
 | `--max-iterations <n>` | run, chat | `400` | Loop bound: one turn is tens of model calls, not a handful |
 | `--max-output-tokens <n>` | run, chat | `8000` | Per-request output cap |

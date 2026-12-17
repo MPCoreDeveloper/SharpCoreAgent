@@ -418,17 +418,34 @@ what the architecture tests police for the rest of the program.
       transcript cap in force. Measure repaint ≤ 16 ms at 200×50, keystroke echo ≤ 30 ms, startup
       overhead ≤ 150 ms, growth ≤ 64 MB — record the numbers in the PR, assert them as ceilings in the
       harness only where they are stable.
-- [ ] **T056** [P] Contracts: `contracts/tui.md` (layout regions, degradation rules), `contracts/keys.md`
+- [x] **T056** [P] Contracts: `contracts/tui.md` (layout regions, degradation rules), `contracts/keys.md`
       (the full key map and the settings format), `contracts/theme.md` (tokens, palettes, capability
-      mapping). These are the documents the P5 web UI and P8 shell will read.
+      mapping). These are the documents the P5 web UI and P8 shell will read. **Written from the code**, not
+      from the plan: each document names the file that implements it and the test that holds it, and each
+      carries the rules a second surface must keep rather than a copy of the terminal's own choices — the
+      layout's five regions and the order they degrade in (composer last to go, `0×0` gives five empty
+      rectangles), the seventeen action names with the chord grammar and the settings-file semantics (an
+      override replaces, an unknown action is refused by name), and the theme's token groups with the three
+      contrast floors that `ThemeTests` measures. Three claims made while writing were checked and corrected:
+      the quantisers are squared-RGB, not Oklab; `--color never` losing every `ESC` byte is T054's assertion
+      and not yet a test; and `Background` is painted by `Renderer` through `Screen.Clear`, while the
+      alternate screen is what puts the terminal back.
 - [x] **T057** Phase close: Release build 0 warnings, full suite green. **Closed late**: 0 warnings and 2 283
       tests at 2 280 passing when the T049 slice last landed. The phase's own open ends (T049's reduction,
       T050's goldens, T053–T056) are tracked where they belong, not hidden by this close.
 
 ## Phase 10 — Convergence
 
-- [ ] **T058** `HelpText.cs`, `README.md` and `specs/001-coding-agent-core/contracts/cli.md` updated for
-      `--no-tui`, `--plain`, `--theme`, `--keymap` and the new session banner/status bar wording.
+- [x] **T058** `HelpText.cs`, `README.md` and `specs/001-coding-agent-core/contracts/cli.md` updated for
+      `--no-tui`, `--plain`, `--theme`, `--keymap` and the new session banner/status bar wording. **Two of the
+      three were already right, one was not.** `HelpText` carried all five rows (`--tui`, `--no-tui`,
+      `--plain`, `--theme`, `--keymap`) with their defaults and their refusals, and `README` described the
+      banner, the status bar and the four surfaces in the two sections that were written with them. What had
+      gone stale was `README`'s "What is not wired yet": it still said the flags and the composer "arrive with
+      phase 8", which two later paragraphs in the same file contradict. It now says what actually is open —
+      the plain renderer behind the parity goldens, the terminal matrix, the colour sweep, the budget
+      measurements, by task number. `contracts/cli.md` had none of the five and now has them as rows, each
+      naming the round that added it.
 - [x] **T059** `PublicAPI.Unshipped.txt` complete for every touched assembly; build proves `RS0016`/
       `RS0017` clean; no shipped signature removed. **Answered by an existing decision, then verified.**
       "Every touched assembly" resolves to one: `SharpCoreAgent.Domain` is the only assembly that ships a
@@ -450,33 +467,118 @@ what the architecture tests police for the rest of the program.
       program" to P2 of this one. The header's status paragraph points at the section and names `964baf1` as
       the first commit, and the evidence paragraph records the P0 numbers (2 283 tests, 84,29 %) beside the
       P0 items still open, rather than claiming the round is finished.
-- [ ] **T061** Source audit: no new `Process.Start`, no new network client, no new package reference, no
-      ANSI escape in `--json`/plain output, and the loop still has no rendering branch.
-- [ ] **T062** Full `dotnet build .\SharpCoreAgent.slnx -c Release` at 0 warnings and the full suite;
-      record the green count and the delta against T001; correct the suite count in `README.md`.
+- [x] **T061** Source audit: no new `Process.Start`, no new network client, no new package reference, no
+      ANSI escape in `--json`/plain output, and the loop still has no rendering branch. **Audited against
+      `964baf1`, the round's first commit** — 69 changed files, and: `Process.Start` appears in none of them;
+      `git diff --stat 964baf1..HEAD -- '*.csproj' Directory.Packages.props Directory.Build.props
+      Directory.Build.targets` is empty, so no project file changed at all and no package reference was added;
+      `TuiChatLoop.cs` contains no `Paint`, `Render`, `Screen` or `Console` reference outside its documentation,
+      which is the loop having no rendering branch rather than promising not to need one; and
+      `ConsoleObserver` sets `_theme = json ? AnsiTheme.Plain : …`, so JSON output is uncoloured by
+      construction rather than by configuration. **What this audit does not prove**: that no `ESC` byte
+      reaches stdout in every mode. That is a byte-level assertion across `--color never`, `NO_COLOR`,
+      `TERM=dumb`, 16-colour, 256-colour and `--plain`, and it belongs to T054, which is still open. The
+      audit says the code paths give it a fair chance; it does not stand in for the sweep.
+- [x] **T062** Full `dotnet build .\SharpCoreAgent.slnx -c Release` at 0 warnings and the full suite;
+      record the green count and the delta against T001; correct the suite count in `README.md`. **Ran**:
+      solution build 0 warnings and 0 errors; suite **2 293** total, **2 290** passed, 3 deliberate skips,
+      **0 failed**, product line coverage **84,34 %** (25 710/30 484) against the 84,0 floor. Delta against
+      T001: **+10 tests**, all of them `SessionReportsTests` (the `/budget` printer and its eight cases plus
+      the one theory). The coverage gate is green with `ChatCommand` at 72,7 % (up from 69,4 % at the start of
+      the extraction) and both `Sessions/` classes at 100 %. `README.md` carries the new count.
 - [ ] **T063** Spec metadata `Status: specified` → `implemented` with the merge/commit reference; fill the
       Evidence section below; leave the working tree uncommitted unless the developer asks otherwise.
-- [ ] **T063a** **Reuse audit** against `contracts/reuse.md` and `plan.md` §3.1: every reused primitive is
+      **Status line and Evidence written; the word "implemented" is withheld on purpose.** The round is not
+      implemented: `ChatCommand` still owns the dispatch, the parity goldens do not exist, and T053–T055 are
+      untested. `spec.md` therefore says **in progress** with the commit range, and its new Evidence section
+      states what is verified and what is open in the same paragraph, so a reader cannot mistake the phase
+      close for the round close. This task stays open until the last of T049/T050/T053/T054/T055 lands.
+- [x] **T063a** **Reuse audit** against `contracts/reuse.md` and `plan.md` §3.1: every reused primitive is
       named with the file that uses it and the test that proves it; any second implementation of a
       capability the repo already had is either removed or recorded as a deliberate exception (FR-100).
-- [ ] **T063b** **SOLID report** in the PR: which architecture test covers which principle, the one place
+      **Audited.** No second implementation exists for any row whose phase has landed: `UnifiedDiff` is the
+      only diff algorithm in `src/` (`DiffRenderer` parses its text and never re-diffs), `Domain.GitIgnore`
+      remains the only matcher, `ModelPricing`/`CostReport` are the only price table and now feed
+      `SessionReports` as well as the status bar, and `ToolRegistry` is the only tool list. Two rows were
+      **stale in their proof column** and are corrected here: `DiffBlock` does not exist — the diff reaches the
+      screen through `DiffRenderer` over a `ToolCallItem`, and the test that proves the reuse is
+      `SyntaxAndDiffTests` (new) beside the existing `UnifiedDiffTests`; and `WebObserver` in the observer row
+      is P5, so that half of the row is planned rather than built. The other planned rows (`@file` completion,
+      history/fork/export, schedules) are correctly future-tense and were left alone.
+- [x] **T063b** **SOLID report** in the PR: which architecture test covers which principle, the one place
       `Console` is touched, the renderer registry's completeness result, and the interface list per dialog
-      (FR-101/102/103). A principle without a test is listed as a gap, not as done.
-- [ ] **T063c** **C# 15 audit** in the PR: `dotnet msbuild -getProperty:LangVersion -getProperty:TargetFramework`
+      (FR-101/102/103). A principle without a test is listed as a gap, not as done. **Report**:
+      *Single responsibility* — `ArchitectureTests.EveryTranscriptBlockLivesInThePresenterNamespace` (one
+      namespace owns the items), and by construction `ChatBudgetPolicy` (rules) / `SessionReports` (text) /
+      `TuiChatLoop` (loop state) / `SurfaceSelection` (one decision) / one renderer per item type.
+      *Open/closed* — `BlockRendererRegistry.Validate` is the guard: a new item type without a renderer throws
+      with its name, so adding a block is adding a file rather than editing a switch; the test is T027a's
+      registry guard. *Liskov* — `BlockRenderer<T>` is the only extension point and its `Render` is the single
+      contract a subclass fills. *Dependency inversion* —
+      `ArchitectureTests.TheApplicationDoesNotReachForTheNetworkOrTheConsole`,
+      `ArchitectureTests.ThePresenterImplementsTheObserverPortSoTheLoopNeedsNoUiBranch`,
+      `ArchitectureTests.TheApplicationDependsOnTheDomainAndNothingElseProduct`, plus the two ports the
+      extraction added (`IChatTurnRunner` for the loop, `TextWriter` for every report, which is what lets
+      `SessionReports` be tested with a `StringWriter`). *Layering* —
+      `ArchitectureTests.TheDomainStandsAlone`. **The one place `Console` is touched** in the TUI is
+      `Tui/ConsoleTerminal.cs`, and `LanguageConventionTests.TheConsoleIsConfinedToTheFilesThatAlreadyOwnIt`
+      lists 13 owners in total for the three product assemblies. **Registry completeness**: `Validate` throws
+      naming every unrendered item type, and the round's suite proves the registered set covers the items that
+      exist. **Dialogs**: approval, palette, pickers and help share the `Dialog` base and `DialogRenderer`
+      (title, body-at-a-width, keys, ended-once) rather than each having an interface — there is no
+      `IApprovalPrompt`; approval reaches the agent through the `TuiApprovalBroker` delegate. **Gaps, named
+      rather than smoothed over**: interface segregation has no test of its own, and T004a's three absentee
+      ports (`IRenderTarget`, `IStatusProvider`, `IApprovalPrompt`) are decisions recorded there, not coverage
+      this report can claim.
+- [x] **T063c** **C# 15 audit** in the PR: `dotnet msbuild -getProperty:LangVersion -getProperty:TargetFramework`
       reports `preview`/`net11.0` for every project, `LanguageConventionTests` is green with no new
       allow-list entry, no analyzer suppression was added, and the new files use the constructs from
+      **Audited.** The probe on the CLI project answers `{"LangVersion": "preview", "TargetFramework":
+      "net11.0"}`; `src/Directory.Build.props` sets both for every project, so the other five inherit it rather
+      than repeating it. `LanguageConventionTests` is green inside the 2 293-test run. **Zero suppressions**:
+      none of the 69 changed files contains `#pragma warning disable`, `SuppressMessage` or an
+      `EditorBrowsable(Never)` escape hatch. **One allow-list entry was added, deliberately, and it is the wrong
+      thing to hide**: `Tui/ConsoleTerminal.cs` joined the `Console` owners at `964baf1` — it is the single
+      terminal writer the whole TUI goes through, so the alternative was a chain of `Console` calls in every
+      renderer. The list is 13 entries and the test names any file that joins it uninvited. The new files use
+      collection expressions, `required`/`init`, `record`/`sealed record`, pattern matching, raw strings and
+      primary-constructor-shaped records throughout, which is what the language floor pins.
       `plan.md` §3.4 wherever they remove ceremony (FR-106).
 
-## Evidence (to fill at convergence)
+## Evidence
 
-- New test classes and counts: `TranscriptBuilderTests`, `TextWidthTests`, `ScreenTests`,
-  `ThemeContrastTests`, `TuiHostTests`, `FrameGoldenTests`, `MarkdownGoldenTests`, `DiffGoldenTests`,
-  `ComposerTests`, `DialogTests`, `ParityTests`, `ChatLoopTests`, `ArchitectureTests`,
-  `RendererRegistrationTests`, `LanguageConventionTests`.
-- Language: `LangVersion=preview`, `TargetFramework=net11.0` for every project; the ban list green with no
-  new allow-list entry (T063c).
-- Reuse: `contracts/reuse.md` complete, every row pointing at a file and a test (T063a).
-- SOLID: the architecture tests green, with the PR's T063b report naming which test covers which principle.
+Written at the phase close, and deliberately narrower than the phase list above: it names what exists and
+what does not.
+
+**Test classes that exist for this round** (the names in the plan that were *not* built are listed after them,
+because a plan's placeholder is not evidence): `TranscriptBuilderTests`, `BlockRendererTests`, `LayoutTests`,
+`ScreenTests`, `TextWidthTests`, `RendererTests`, `MarkdownTests`, `SyntaxAndDiffTests`, `ThemeTests`,
+`ColorQuantizerTests`, `ComposerTests`, `KeyMapTests`, `DialogTests`, `DialogRendererTests`,
+`DialogPaletteTests`, `SurfaceSelectionTests`, `TuiShellTests`, `ChatLoopTests`, `TuiHostTests`,
+`TuiApprovalTests`, `TuiWiringTests`, `TuiRunTests`, `TuiSessionActionsTests`, `TuiReviewAndUndoTests`,
+`ArchitectureTests`, `LanguageConventionTests`, `ChatBudgetPolicyTests`, `SessionReportsTests`.
+
+**Not built, though this section's first draft named them**: `ThemeContrastTests` (the contrast floors live in
+`ThemeTests`), `FrameGoldenTests`, `MarkdownGoldenTests`, `DiffGoldenTests` (goldens are T050/T053),
+`ParityTests` (T050), `RendererRegistrationTests` (the registry guard lives in `BlockRendererTests`).
+
+**Numbers**: 2 293 tests, 2 290 passed, 3 deliberate skips, 0 failed; product line coverage 84,34 %
+(25 710/30 484) against the 84,0 floor; Release build at 0 warnings and 0 errors.
+
+**Language**: `LangVersion=preview`, `TargetFramework=net11.0` for every project, verified with
+`dotnet msbuild -getProperty:`; zero analyzer suppressions in the 69 changed files; one new `Console`
+allow-list entry (`Tui/ConsoleTerminal.cs`), recorded rather than hidden (T063c).
+
+**Reuse**: `contracts/reuse.md` audited row by row; no second implementation of a reused capability; two stale
+proof cells corrected (`DiffBlock` → `DiffRenderer` + `SyntaxAndDiffTests`, and the `WebObserver` half of the
+observer row marked as P5) (T063a).
+
+**SOLID**: the architecture tests green, with T063b naming which test covers which principle and which
+principle has no test of its own.
+
+**Open in P0, therefore not claimed here**: T049 (the dispatch still lives in `ChatCommand`), T050 (no parity
+goldens), T053–T055 (no terminal matrix, no colour sweep, no measured budgets), and T002/T003 (no demo
+fixtures, no `--dump-transcript`).
 - Byte-identical parity: three demo scripts, plain and `--json`, against the T002 baseline.
 - Release build: 0 warnings, 0 errors. Suite: `<total>, 0 failed` (fill from the run).
 - Manual terminal matrix: Windows Terminal, conhost, VS Code terminal (and tmux on Linux where available),
