@@ -1,0 +1,335 @@
+# Tasks: Cline parity — P0 presenter and terminal UI
+
+**Input**: [spec.md](spec.md) (§P0, FR-001…015, FR-006/007 themes), [plan.md](plan.md) (§4, §5, §6 P0, §9),
+[`000-parity-roadmap.md`](../000-parity-roadmap.md) (definition of done).
+
+**Legend**: `[P]` can run in parallel (different files, no ordering dependency); `[USn]` maps to the
+user story in `spec.md` (P0 is mostly **US1**, plus the theme part of **US1** and the status bar shared
+with **US5**). Paths are relative to the repository root. Each phase closes with a Release build at zero
+warnings and the full suite green, per the constitution — a phase that cannot be verified is not done.
+A letter suffix (`T004a`) is a task added after this file was first written; it runs in the section it
+sits in, not by its number.
+
+**Scope**: this file is **P0 / round `061` only**. P1–P8 each get their own `tasks.md` when their spec is
+approved; nothing here may grow a P1+ behaviour (no `@`-mentions, no policy categories, no rules).
+
+---
+
+## Phase 0 — Baseline and guard rails
+
+- [ ] **T001** Record the baseline: `dotnet build .\SharpCoreAgent.slnx -c Release` (expect 0 warnings) and
+      `dotnet test .\SharpCoreAgent.slnx -c Release`; note the green count, the default tool count and the
+      current `models` output.
+- [ ] **T002** Capture three demo transcripts as fixtures (`tests/SharpCoreAgent.Tests/Fixtures/tui/`):
+      a turn with a read tool, a turn with an edit + diff, a turn that fails. Store **both** the plain text
+      (stdout) and the `--json` NDJSON for each; these are the byte-identical goldens T050 compares against.
+- [ ] **T003** Add the developer-only switch the round needs: a `--dump-transcript` flag that prints the
+      folded presenter items as JSON for one demo turn (internal, documented only in `HelpText`'s hidden
+      section). It exists so `TranscriptBuilder` can be exercised before any renderer does.
+- [ ] **T004** Phase close: build 0 warnings, suite green (T001's numbers unchanged by T003).
+
+## Phase 0b — Architecture guard rails (SOLID before the first renderer)
+
+These tasks land **before** Phase 1, because the interfaces they define are what Phase 1 implements and
+what the architecture tests police for the rest of the program.
+
+- [ ] **T004a** Define the consumer-owned ports (empty implementations later, signatures now):
+      `Cli/Tui/Rendering/IBlockRenderer.cs` (one `Render` method over an `IRenderTarget`),
+      `IRenderTarget.cs` (cells, text runs, clip, no `Console`), `Cli/Tui/{IStatusProvider,ICompleter,
+      ISyntaxHighlighter}.cs`, and `IApprovalPrompt.cs` (the dialog's whole contract).
+- [x] **T004b** [P] `tests/.../Architecture/ArchitectureTests.cs` (reflection, no new package): the layer
+      graph; `Application` free of `System.Net.Http` and `System.Console`; every transcript block in the
+      presenter namespace; the presenter implements `IAgentObserver`.
+- [ ] **T004c** [P] `Cli/Tui/Rendering/BlockRendererRegistry.cs`: an immutable registry keyed by
+      `TranscriptItem` type, built from DI registrations, with a `Validate()` that reports an item type
+      with zero or two renderers. *Moved to Phase 4*: a registry with no renderers and no `IRenderTarget`
+      is a seam without a consumer, so it lands with the blocks (T027a guards it).
+- [x] **T004d** [P] `tests/.../Support/ManualTimeProvider.cs`: a `TimeProvider` test double with
+      `Advance`, so spinner and budget frames are deterministic without a testing package.
+- [x] **T004e** `specs/061-cline-parity/contracts/csharp.md`: the house rules as the reviewer-facing copy.
+      `.editorconfig` severities are deliberately **not** added: the existing CA/SA set already fails the
+      build on the rules this program relies on, and a repo-wide severity sweep would surface unrelated
+      diagnostics in one commit.
+- [x] **T004f** [P] `tests/.../Architecture/LanguageConventionTests.cs`: the ban list from FR-106 over
+      `src/**/*.cs` (`async void`, `.Result`, `.Wait()`, `Thread.Sleep`, `#if WINDOWS`, `dynamic `,
+      `GC.Collect`, `NotImplementedException`) plus the console-confinement rule with its allow-list.
+- [x] **T004g** Reuse inventory: `contracts/reuse.md` lists, per reuse row in `plan.md` §3.1, the file that
+      uses it and the proof (the checklist FR-100 is audited against in T063a).
+- [ ] **T004h** Phase close: build 0 warnings, suite green (the registry's completeness guard is added in
+      T027a, when there are blocks to validate; the editorconfig severities must add no warning to the
+      existing tree).
+
+## Phase 1 — Presenter (US1 · Priority P0)
+
+- [x] **T005** [P] [US1] `Application/Transcript/TranscriptItem.cs`: the block vocabulary as records —
+      `UserMessage`, `AssistantText`, `Thinking`, `ToolCall`, `Approval`, `Notice`, `Summary`, `Error`.
+      No behaviour, no ANSI, no console type. (`ToolOutput`/`Diff`/`Plan` are carried by `ToolCallItem`,
+      the P2 diff block and the P3 plan block rather than by empty placeholders.)
+- [x] **T006** [P] [US1] `Application/Transcript/SessionStatus.cs`: model, mode, approval policy, tokens,
+      ceiling, cost, context used/window, branch, diff stats, rules/skills counts — a record the renderers
+      read, filled by one provider so the TUI and the web cannot disagree.
+- [x] **T007** [US1] `Application/Transcript/TranscriptBuilder.cs`: fold `AgentEvent` + the approval
+      lifecycle into ordered items. Owns the rules that were implicit in `ConsoleObserver`: when a text
+      delta continues a block versus starts one, when thinking closes, how tool output is attached to its
+      call, how a summary is emitted once, where a `Notice` sits. Buffered deltas (O(n), not O(n²)), one
+      `Lock`, `TimeProvider` for durations.
+- [x] **T008** [P] [US1] `tests/.../Transcript/TranscriptBuilderTests.cs`: thinking + answer, continued
+      deltas, tool output and its measured duration, failed tool, orphan output ignored, fallback and
+      compaction notices, the turn's report, the open/answered approval, the user prompt, the error block,
+      the item ceiling, the version counter, and a text block that restarts after a tool. Fourteen cases.
+- [x] **T009** [US1] **No API snapshot is added.** `SharpCoreAgent.Application` is excluded from
+      `PublicAPI.*.txt` by the deviation recorded in the Domain project file, and this program does not
+      reverse it; `contracts/csharp.md` §API snapshots states the rule. `RS0016`/`RS0017` stay enforced
+      where the snapshot exists.
+- [ ] **T010** [US1] *Deferred to Phase 8*: `--dump-transcript` earns its place when `ParityTests` needs a
+      second view of the same stream; the presenter is already covered by `TranscriptBuilderTests`, so no
+      behaviour waits on this flag.
+- [x] **T011** Phase close: Release build 0 warnings (whole solution, `-m:1`), full suite **1,991 total,
+      1,990 succeeded, 1 skipped (pre-existing latency harness), 0 failed**. The known background-command
+      race passed on this run; it was reproduced once and rerun green before the presenter landed, so it is
+      the pre-existing flake `060` already recorded.
+
+## Phase 2 — Text, screen and colour primitives
+
+- [x] **T012** [P] `Cli/Tui/TextWidth.cs`: rune width table (CJK, combining, emoji), tab expansion,
+      truncation with an ellipsis, wrapping with a hanging indent. Deterministic, no culture.
+- [x] **T013** [P] `tests/.../Tui/TextWidthTests.cs`: table-driven cases per class of code point, a
+      200-character line, a line of only combining marks, a CJK string measured in cells not chars.
+      Fifteen cases, including a CJK truncation that never splits a character.
+- [x] **T014** [P] `Cli/Tui/Screen.cs`: cell grid (rune, foreground, background, attributes), front/back
+      buffers, clipping to a region, `Frame()` emitting only changed cells, wide-rune continuation cells, and
+      a resize that forces a repaint. Colour is lowered to the terminal's depth through `ColorQuantizer`.
+- [x] **T015** [P] `tests/.../Tui/ScreenTests.cs`: an unchanged frame writes nothing; one changed cell writes
+      one sequence; a wide rune occupies two cells and is drawn once; a wide glyph at the edge becomes a
+      blank; writes clip; a resize repaints; attributes and reset. Twelve cases.
+      `ColorQuantizerTests` adds sixteen: depth detection, cube/ramp choice, the sixteen-colour nearest
+      match, and the SGR form each depth emits.
+- [x] **T016** [P] `Cli/Tui/Theme.cs` + `ThemeCatalog.cs` + `ThemeResolution.cs` + `Rgb.cs` + `Oklab.cs` +
+      `ColorQuantizer.cs`: the eleven palettes from `plan.md` §5.1, derived diff/raised surfaces, `auto`
+      resolution, the contrast primitives, and truecolor → 256 → 16 mapping with environment detection.
+- [x] **T017** [P] `tests/.../Tui/ThemeTests.cs`: body text ≥ 4.5:1 on its surface, every accent ≥ 3:1,
+      selection text ≥ 4.5:1, auto follows the detected background, unknown ids fall back, a named theme
+      keeps its accent, diff surfaces are derived, raised sits above the surface, hex round-trips and OKLAB
+      survives a round trip. Fifty-five cases.
+      *Three Solarized Light values were adjusted and the reason is in the catalog*: its canonical body
+      `#657b83` measures 4.13:1 on `#fdf6e3`, its plan `#b58900` 2.98:1 and its green `#859900` 2.97:1, so
+      the theme uses `#586e75`, `#8a6d00` and `#7a8c00` — the same family, one step darker, because the
+      contract is readable first and faithful second.
+- [x] **T018** Phase close: Release build **0 warnings** (whole solution, `-m:1`); full suite **2,019 total,
+      2,018 succeeded, 1 skipped (pre-existing latency harness), 0 failed** in 30.6 s. The terminal probe and
+      the ASCII glyph set land with T019/T020, where a terminal exists to probe.
+
+## Phase 3 — Terminal host
+
+- [x] **T019** [P] `Cli/Tui/TerminalSession.cs` + `ITerminal`: size, raw key reading and escape decoding
+      (arrows, Home/End, Page, Alt/Ctrl chords, bracketed paste), the OSC 11 background query with a
+      200 ms timeout, and the capability probe (`COLORTERM`, `TERM`, `NO_COLOR`, unicode support).
+      **As built**: `ITerminal` + `TerminalKey` + `ConsoleTerminal` (the only type that touches `Console`,
+      added to the language test's allow-list) + `ScriptedTerminal` in tests. Keys are translated from
+      `ConsoleKeyInfo`, which .NET already decodes per platform, so there is no second escape parser to get
+      wrong; Ctrl+letter keeps its letter so `Ctrl+K` is nameable. Bracketed paste is enabled and disabled by
+      the host, and its markers are consumed by the composer's raw reader in Phase 6. The OSC 11 background
+      query needs that same raw reader, so **`auto` currently assumes dark**; when detection lands, only
+      `ThemeCatalog.Resolve`'s argument changes.
+- [x] **T020** [P] `Cli/Tui/KeyMap.cs`: the default chords from `plan.md` §5.4, config parsing
+      (`keymap.<action>=<chord>`), validation that refuses an unknown action or an unparseable chord with
+      a named error. Rebinding removes the old chord, so one command never has two keys. Nineteen cases.
+- [x] **T021** `Cli/Tui/TuiHost.cs`: alt screen on/off, cursor hide/restore, bracketed paste on/off,
+      resize-by-poll, `Ctrl+C` left to the key map, and a restore path that also runs on an unhandled
+      exception and on process exit. `--no-tui`, a non-TTY and `TERM=dumb` all take the plain renderer.
+- [x] **T022** [P] `tests/.../Tui/ScriptedTerminal.cs` + `TuiHostTests.cs`: a key script drives the host;
+      frames are captured; entering and leaving restores the exact prior state; `Dispose` restores; an
+      unchanged frame writes nothing; keys resolve through the default map; an override wins. Eight cases.
+- [x] **T023** Phase close: Release build **0 warnings** (whole solution, `-m:1`); full suite **2,046 total,
+      2,045 succeeded, 1 skipped (pre-existing latency harness), 0 failed** in 23.0 s.
+
+## Phase 4 — Renderer, layout and blocks
+
+- [x] **T024** `Cli/Tui/Renderer.cs`: region tree, focus, damage tracking, a 60 fps cap and delta
+      coalescing, so a fast stream marks dirty instead of painting per token.
+      **As built**: `Renderer.Render(Screen, RenderRequest)` paints header, transcript, composer, status and
+      hints; each frame clears the back buffer and repaints regions, and `Screen.Frame()` emits only the cells
+      that differ. The 60 fps cap lives in the loop (Phase 8), not here: the renderer is a pure function of the
+      request.
+- [x] **T025** [P] `Cli/Tui/TuiLayout.cs`: header (1), transcript (flex), composer (1–7), status (1–2),
+      hints (1); the 80×24 degradation and the region arithmetic. Six cases, including a 2-row window that
+      gives everything to the composer and an invariant that no region exceeds the window.
+- [x] **T026** [P] `Cli/Tui/ConversationBlocks.cs`, `ToolCallRenderer.cs`, `OutcomeBlocks.cs`: user, assistant,
+      thinking, tool (name/args/output/status/duration), summary (outcome/iterations/usage/unverified),
+      notice, error and approval (preview + keys + decision).
+- [x] **T027** `Cli/Tui/TranscriptView.cs`: block lines cached against the presenter's version and the width,
+      runs of blank lines collapsed, trailing blank removed, and a viewport that follows the tail or honours an
+      offset.
+- [x] **T027a** [P] `tests/.../Tui/BlockRendererTests.cs`: every `TranscriptItem` subtype has exactly one
+      renderer (`Validate` over reflection), a duplicate throws at construction, a renderer for a non-item
+      throws, a missing type is named, and an unclaimed item renders a visible placeholder. Ten cases.
+- [x] **T028** [P] `tests/.../Tui/RendererTests.cs`: a whole frame asserted as text — header names the
+      session, composer holds its row, status carries the numbers, hints the keys; a second identical frame
+      paints nothing; a conversation shows tool and summary; an ASCII terminal gets ASCII glyphs and rules; a
+      Plan session marks Plan; a 30×8 window still draws; scrolling shows older lines. Seven cases.
+      *File-based goldens for markdown, streaming and diffs move to Phase 5*, where the output they would
+      freeze is produced.
+- [x] **T029** Phase close: Release build **0 warnings** (whole solution, `-m:1`); full suite **2,069 total,
+      2,068 succeeded, 1 skipped (pre-existing latency harness), 0 failed** in 24.9 s. The manual terminal run
+      (Windows Terminal, conhost, VS Code) belongs to the first session that wires the loop in Phase 8 — the
+      host and renderer are exercised here through `ScriptedTerminal` and the frame tests. The language test
+      also caught its first real false positive in new code — `Glyphs.Result` matched the `.Result` ban — and
+      the glyph was renamed `ToolResult` rather than the rule relaxed.
+
+## Phase 5 — Markdown, highlighting and diffs
+
+- [ ] **T030** [P] `Cli/Tui/Markdown/MarkdownParser.cs`: headings, paragraphs, lists, blockquotes, rules,
+      tables and fenced code; inline code, bold, italic, strikethrough and links. Unknown constructs
+      degrade to text, never disappear.
+- [ ] **T031** [P] `Cli/Tui/Markdown/InlineRenderer.cs` + `RegexSyntaxHighlighter.cs` (implements
+      `ISyntaxHighlighter`): the span renderer and a tokenizer for C#, JSON, shell, XML and diff using
+      `[GeneratedRegex]` and `FrozenDictionary` keyword tables; an unknown language renders plain.
+- [ ] **T031a** [P] Optional `RoslynSyntaxHighlighter` behind the same interface, registered only when the
+      C# adapter is present; a test proves the regex one is the default and that a failure to load Roslyn
+      degrades to it instead of failing the frame (LSP: both satisfy the contract).
+- [ ] **T032** `Cli/Tui/Blocks/DiffBlock.cs`: parse `Domain.Text.UnifiedDiff` output into numbered rows
+      with tinted backgrounds, `+`/`-` signs, hunk headers, and the 200-row collapse with a `Ctrl+O`
+      expansion.
+- [ ] **T033** [P] `tests/.../Tui/MarkdownGoldenTests.cs` and `DiffGoldenTests.cs`: streaming markdown
+      (text arriving mid-block), a table wider than the terminal, a code fence with a 300-character line,
+      a diff with a rename and a binary marker, and the collapse/expand round trip.
+- [ ] **T034** Phase close: Release build 0 warnings, full suite green.
+
+
+## Phase 6 — Composer
+
+- [ ] **T035** [P] `Cli/Tui/Composer.cs`: multi-line buffer, cursor, selection, word-wise motion,
+      undo/redo, Home/End, delete-word, a 7-row ceiling with internal scroll, and a placeholder that
+      carries the mode accent.
+- [ ] **T036** [P] `Cli/Tui/ComposerHistory.cs`: append-only history with de-duplication, `↑`/`↓` on the
+      first/last line, and `Ctrl+R` incremental search with a visible query row.
+- [ ] **T037** `Cli/Tui/Composer.cs`: bracketed paste as one operation, a large paste collapsed to an
+      atomic marker with a stated byte count, and the completion hook that P1 fills (an `ICompleter`
+      seam with a no-op implementation in P0).
+- [ ] **T038** [P] `tests/.../Tui/ComposerTests.cs`: seeded random key sequences hold the invariants
+      (text round-trips, cursor always in range, undo/redo identity, selection never inverted), plus the
+      7-row bound and the paste marker.
+- [ ] **T039** Phase close: Release build 0 warnings, full suite green.
+
+## Phase 7 — Dialogs
+
+- [ ] **T040** [P] `Cli/Tui/Dialogs/Dialog.cs`: modal panel on a dimmed backdrop, focus trap, `Esc` to
+      close, a key router that gives the focused dialog first refusal, and a renderer that never paints a
+      cell outside its rectangle.
+- [ ] **T041** [P] `Cli/Tui/Dialogs/ApprovalDialog.cs` + `Cli/Tui/TuiApprover.cs`: tool name, target,
+      summary, the diff preview when `IToolPreview` supplied one, keys `y`/`t`/`a`/`n` (default `n`), and
+      an awaitable result that denies on cancellation. P0 carries today's three outcomes; categories
+      arrive in P2.
+- [ ] **T042** [P] `Cli/Tui/Dialogs/CommandPalette.cs`: fuzzy filter over the command registry, the key
+      binding shown per entry, `Esc`/`Enter`, and no command that the session cannot run.
+- [ ] **T043** [P] `Cli/Tui/Dialogs/{ThemePicker,ModelPicker,SessionPicker,HelpDialog}.cs`: live theme
+      preview, model list from `ModelCatalog` (capabilities spelled out), session list from the session
+      store, and help rendered from `HelpText` rather than a second copy.
+- [ ] **T044** [P] `tests/.../Tui/DialogTests.cs`: every action reachable by keyboard; `Esc` never
+      approves; an approval answered by cancellation is a denial; palette filtering is stable and
+      case-insensitive; the theme preview restores on `Esc`.
+- [ ] **T045** Phase close: Release build 0 warnings, full suite green.
+
+## Phase 8 — Loop wiring and mode parity
+
+- [ ] **T046** `Cli/Tui/TuiChatLoop.cs`: extract the interactive loop (turn execution, budget pause,
+      mode switch, `/continue`) out of `ChatCommand` so it is testable without a terminal.
+- [ ] **T047** [US1] `Cli/Tui/TuiChatLoop.cs`: every existing slash command reimplemented against the
+      presenter — `/help`, `/model`, `/roles`, `/review`, `/approval`, `/mode`, `/compact`, `/budget`,
+      `/continue`, `/usage`, `/cost`, `/files`, `/undo`, `/session`, `/roots`, `/exit` — plus `/theme`.
+      `/help` is generated from the same registry the palette uses.
+- [ ] **T048** [US1] `Cli/Tui/TuiObserver.cs`: maps `AgentEvent` into the builder and marks regions
+      dirty; never blocks the HTTP stream longer than one frame; ignores an unknown future event.
+- [ ] **T049** `Cli/Commands/ChatCommand.cs`: reduce to parse → choose surface (`--no-tui`, `--plain`, a
+      non-TTY, `TERM=dumb`) → run the shared loop; no rendering logic left in it.
+- [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
+      fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
+      same script drives the TUI and produces the same transcript items.
+- [ ] **T051** [US1] `tests/.../Tui/ChatLoopTests.cs`: every slash command reaches its handler; `Tab`
+      flips mode; `Shift+Tab` flips approval; `Ctrl+C` aborts a running turn and leaves the session
+      resumable; `Ctrl+D` exits only on an empty composer.
+- [ ] **T052** Phase close: Release build 0 warnings, full suite green.
+
+
+## Phase 9 — Hardening
+
+- [ ] **T053** Terminal matrix: 80×24, 120×30, 200×50, 240×70, a resize storm, a 30-column window, CJK
+      and emoji content, and a diff wider than the screen. Every case is either a golden or a documented
+      degradation; none may corrupt the layout.
+- [ ] **T054** Colour and accessibility: `--color never`, `NO_COLOR`, `TERM=dumb`, a 16-colour and a
+      256-colour terminal, and `--plain` (one linear line per event). A test asserts no `ESC` byte in any
+      of those outputs and that every state still carries a glyph or a word.
+- [ ] **T055** Robustness and budgets: `Ctrl+C` during a tool, during a dialog and during streaming;
+      terminal restore after a forced exception; 100 000 tokens through the demo provider with the
+      transcript cap in force. Measure repaint ≤ 16 ms at 200×50, keystroke echo ≤ 30 ms, startup
+      overhead ≤ 150 ms, growth ≤ 64 MB — record the numbers in the PR, assert them as ceilings in the
+      harness only where they are stable.
+- [ ] **T056** [P] Contracts: `contracts/tui.md` (layout regions, degradation rules), `contracts/keys.md`
+      (the full key map and the settings format), `contracts/theme.md` (tokens, palettes, capability
+      mapping). These are the documents the P5 web UI and P8 shell will read.
+- [ ] **T057** Phase close: Release build 0 warnings, full suite green.
+
+## Phase 10 — Convergence
+
+- [ ] **T058** `HelpText.cs`, `README.md` and `specs/001-coding-agent-core/contracts/cli.md` updated for
+      `--no-tui`, `--plain`, `--theme`, `--keymap` and the new session banner/status bar wording.
+- [ ] **T059** `PublicAPI.Unshipped.txt` complete for every touched assembly; build proves `RS0016`/
+      `RS0017` clean; no shipped signature removed.
+- [ ] **T060** `specs/000-parity-roadmap.md`: add the "Program 061 — Cline parity" section (round table
+      from `spec.md`, the four decision records from `plan.md` §8.1); point round `061` at this folder.
+- [ ] **T061** Source audit: no new `Process.Start`, no new network client, no new package reference, no
+      ANSI escape in `--json`/plain output, and the loop still has no rendering branch.
+- [ ] **T062** Full `dotnet build .\SharpCoreAgent.slnx -c Release` at 0 warnings and the full suite;
+      record the green count and the delta against T001; correct the suite count in `README.md`.
+- [ ] **T063** Spec metadata `Status: specified` → `implemented` with the merge/commit reference; fill the
+      Evidence section below; leave the working tree uncommitted unless the developer asks otherwise.
+- [ ] **T063a** **Reuse audit** against `contracts/reuse.md` and `plan.md` §3.1: every reused primitive is
+      named with the file that uses it and the test that proves it; any second implementation of a
+      capability the repo already had is either removed or recorded as a deliberate exception (FR-100).
+- [ ] **T063b** **SOLID report** in the PR: which architecture test covers which principle, the one place
+      `Console` is touched, the renderer registry's completeness result, and the interface list per dialog
+      (FR-101/102/103). A principle without a test is listed as a gap, not as done.
+- [ ] **T063c** **C# 15 audit** in the PR: `dotnet msbuild -getProperty:LangVersion -getProperty:TargetFramework`
+      reports `preview`/`net11.0` for every project, `LanguageConventionTests` is green with no new
+      allow-list entry, no analyzer suppression was added, and the new files use the constructs from
+      `plan.md` §3.4 wherever they remove ceremony (FR-106).
+
+## Evidence (to fill at convergence)
+
+- New test classes and counts: `TranscriptBuilderTests`, `TextWidthTests`, `ScreenTests`,
+  `ThemeContrastTests`, `TuiHostTests`, `FrameGoldenTests`, `MarkdownGoldenTests`, `DiffGoldenTests`,
+  `ComposerTests`, `DialogTests`, `ParityTests`, `ChatLoopTests`, `ArchitectureTests`,
+  `RendererRegistrationTests`, `LanguageConventionTests`.
+- Language: `LangVersion=preview`, `TargetFramework=net11.0` for every project; the ban list green with no
+  new allow-list entry (T063c).
+- Reuse: `contracts/reuse.md` complete, every row pointing at a file and a test (T063a).
+- SOLID: the architecture tests green, with the PR's T063b report naming which test covers which principle.
+- Byte-identical parity: three demo scripts, plain and `--json`, against the T002 baseline.
+- Release build: 0 warnings, 0 errors. Suite: `<total>, 0 failed` (fill from the run).
+- Manual terminal matrix: Windows Terminal, conhost, VS Code terminal (and tmux on Linux where available),
+  with the sizes from T053.
+- Source audit: no new `Process.Start`, no new dependency, no escape byte in machine modes.
+
+## Dependencies and order
+
+- Phase 0 blocks everything (it defines the parity baseline).
+- **Phase 0b runs immediately after Phase 0 and before Phase 1**: it creates the ports, the architecture
+  and language tests, and the C# house rules that every later file must satisfy, so a violation fails the
+  first time it is written rather than in review.
+- Phase 1 (presenter) blocks Phases 4–8: no renderer starts before the fold is tested.
+- Phase 2 (text/screen/theme) is independent of Phase 1 and may run in parallel by a second pair of hands.
+- Phase 3 (host) depends on T012/T014 for anything it paints; it may start once `Screen` exists.
+- Phases 4 → 5 → 6 → 7 are sequential: layout, then content renderers, then input, then modals.
+- T027a (renderer registry completeness) closes Phase 4's open/closed guard; it cannot pass before T026.
+- Phase 8 depends on 1–7; it is the only phase that touches `ChatCommand`.
+- Phases 9–10 are last; nothing merges without them. T063a/T063b are audits, not formalities: a missing
+  test is a gap in the PR description, not a note in a document.
+
+## Out of scope for P0
+
+`@`-mentions, the slash palette's fuzzy *file* completion, image paste (P1); approval categories,
+safe-command classification, YOLO and persistent checkpoints (P2); rules, skills and workflows (P3);
+history/fork/export (P4); the web UI, hub and MCP management UI (P5); teams, hook client, schedules,
+connectors and ACP (P6); `ask_question`/`attempt_completion` (P7); the desktop shell (P8). P0 ends with a
+terminal that looks and behaves like Cline's, on the engine that already exists.
+
