@@ -96,6 +96,11 @@ internal static class HelpText
           --mode <mode>            run, chat   act         plan reads only and answers with a plan
           --quiet                  run, chat   off         no thinking, tool lines or summary
           --verbose                run, chat   off         stack traces, and a line as each turn starts
+          --tui                    run, chat   off         the full-screen session; needs a terminal on both ends
+          --no-tui                 run, chat   —           force the console, even when --tui is set elsewhere
+          --plain                  run, chat   off         one linear line per event, for a pipe or a screen reader
+          --theme <id>             run, chat   auto        a palette from /theme; a typo is refused, not ignored
+          --keymap <file>          run, chat   —           override key bindings; a broken file warns and the defaults stay
           --                       run         —           everything after it is part of the prompt
 
           A role is the model one job runs on: --planner for a plan turn, --executor for an act turn, and the

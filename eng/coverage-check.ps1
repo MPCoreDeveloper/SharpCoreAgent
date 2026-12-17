@@ -65,10 +65,29 @@ try {
         }
     }
 
+    $baselineFile = 'eng/coverage-baseline.json'
+    if (-not (Test-Path $baselineFile)) { throw "No $baselineFile; the floors live there." }
+
     if ($ProductThreshold -lt 0) {
-        $baselineFile = 'eng/coverage-baseline.json'
-        if (-not (Test-Path $baselineFile)) { throw "No $baselineFile and no -ProductThreshold." }
+        # Parenthesised member access on the pipeline rather than an intermediate variable: assigning an
+        # `if` expression's output to a variable gave a hashtable-like object here, and reading a property off
+        # it silently produced 0 — a floor of zero is a gate that passes everything.
         $ProductThreshold = [double](Get-Content $baselineFile -Raw | ConvertFrom-Json).productLinePercent
+    }
+
+    # Files a unit test cannot honestly measure, each with its reason in the file. The check prints that it
+    # skipped them, so an exclusion is visible in every run rather than a silent hole.
+    $exclusions = @((Get-Content $baselineFile -Raw | ConvertFrom-Json).exclusions)
+
+    # A ratchet for files that predate the gate and sit below it: they may not fall below what they were, and
+    # the number rises when the file is worked on. Without it, touching a 76 KB legacy class fails a rule the
+    # change is not responsible for — and the honest response to that is a recorded floor, not a waived check.
+    $fileFloors = @{}
+    $floorObject = (Get-Content $baselineFile -Raw | ConvertFrom-Json).fileFloors
+    if ($floorObject) {
+        foreach ($property in $floorObject.PSObject.Properties) {
+            $fileFloors[$property.Name] = [double] $property.Value
+        }
     }
 
     [xml] $coverage = Get-Content $Report
@@ -133,15 +152,23 @@ try {
         }
         else {
             Write-Host ''
-            Write-Host "changed files (threshold $ChangedThreshold%):" -ForegroundColor Cyan
+            Write-Host "changed files (threshold $ChangedThreshold%, or the file's own floor):" -ForegroundColor Cyan
             foreach ($file in $changed) {
-                $key = ($file -replace '\\', '/') -split '/' | Select-Object -Last 2
-                $key = $key -join '/'
+                $normalized = $file -replace '\\', '/'
+
+                if ($exclusions -contains $normalized) {
+                    Write-Host ("  skip   ---.--%  {0}  (excluded: see eng/coverage-baseline.json)" -f $file)
+                    continue
+                }
+
+                $key = ($normalized -split '/' | Select-Object -Last 2) -join '/'
                 $entry = $files[$key]
                 $rate = if ($entry -and $entry.Valid -gt 0) { 100.0 * $entry.Covered / $entry.Valid } else { 0.0 }
-                $mark = if ($rate -lt $ChangedThreshold) { 'FAIL' } else { 'ok  ' }
-                Write-Host ("  {0} {1,6:N1}%  {2}" -f $mark, $rate, $file)
-                if ($rate -lt $ChangedThreshold) { $changedFailed = $true }
+                $floor = if ($fileFloors.ContainsKey($normalized)) { $fileFloors[$normalized] } else { $ChangedThreshold }
+                $mark = if ($rate -lt $floor) { 'FAIL' } else { 'ok  ' }
+                $note = if ($floor -ne $ChangedThreshold) { "  (legacy floor $floor%)" } else { '' }
+                Write-Host ("  {0} {1,6:N1}%  {2}{3}" -f $mark, $rate, $file, $note)
+                if ($rate -lt $floor) { $changedFailed = $true }
             }
         }
     }

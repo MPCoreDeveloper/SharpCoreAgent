@@ -27,10 +27,14 @@ internal static class CliHost
     /// Builds the container for one process run.
     /// </summary>
     /// <param name="options">The parsed command line.</param>
-    /// <returns>A container with the agent, its tools and the console approver registered.</returns>
+    /// <param name="approver">
+    /// The approver to register, or null for the console one. The full-screen session supplies a broker
+    /// because its questions are dialogs, and the container has to know that before the agent is constructed.
+    /// </param>
+    /// <returns>A container with the agent, its tools and the approver registered.</returns>
     /// <exception cref="ArgumentException">The provider is not served by this build.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A configured budget is out of range.</exception>
-    public static ServiceProvider Build(CliOptions options)
+    public static ServiceProvider Build(CliOptions options, IToolApprover? approver = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -38,12 +42,15 @@ internal static class CliHost
         services.AddSharpCoreAgent(options.ToSharpCoreAgentOptions());
 
         // Registered after AddSharpCoreAgent, which is what replaces the deny-all default: a developer
-        // running the CLI asked to be prompted, so the terminal is the approver.
-        services.AddSingleton<IToolApprover>(new ConsoleApprover(
+        // running the CLI asked to be prompted, so the terminal is the approver unless a surface brought one.
+        // The static type matters: `AddSingleton(object)` would register the concrete class, and the agent
+        // resolves the port.
+        IToolApprover chosen = approver ?? new ConsoleApprover(
             Console.In,
             Console.Error,
             () => !Console.IsInputRedirected,
-            ThemeFor(options)));
+            ThemeFor(options));
+        services.AddSingleton(chosen);
 
         return services.BuildServiceProvider();
     }

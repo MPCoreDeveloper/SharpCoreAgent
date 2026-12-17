@@ -324,15 +324,25 @@ what the architecture tests police for the rest of the program.
       ignored rather than fatal. The first draft stamped itself clean on every event, which the dirty test
       caught before it shipped.
 - [ ] **T049** `Cli/Commands/ChatCommand.cs`: reduce to parse → choose surface (`--no-tui`, `--plain`, a
-      non-TTY, `TERM=dumb`) → run the shared loop; no rendering logic left in it. **Deferred, with the
-      reason**: `ChatCommand` is 76 KB and the twelve unported commands above need its session, checkpoint
-      and MCP plumbing; reducing it before that plumbing has a home would either duplicate it or move it
-      into the presenter. This is the next slice, and it is where `--no-tui`/`--plain`/`--theme`/`--keymap`
-      get parsed (no such flags exist in `CliOptions` today — verified).
+      non-TTY, `TERM=dumb`) → run the shared loop; no rendering logic left in it. **Progress: the surface half
+      is done, the reduction is not.** `SurfaceSelection` chooses Console/Plain/Json/Tui from the flags and the
+      environment (json and plain outrank the screen; `--no-tui` is a veto that a later `--tui` cannot undo;
+      redirected input/output or `TERM=dumb` falls back), the five flags (`--tui`, `--no-tui`, `--plain`,
+      `--theme`, `--keymap`) are parsed — `--theme` refuses a typo instead of silently resolving to `auto` —
+      and `ChatCommand` branches to `TuiChatCommand` when the TUI is chosen. That path is a real session:
+      `CliHost.Build` takes an approver so `TuiApprovalBroker` is what the agent asks, the broker is attached
+      to `TuiShell.AskApprovalAsync` for the run and detached after it, and `AgentTurnRunner` maps
+      `AgentOutcome` to the loop's `ChatTurnStatus`. What remains: moving the console loop *out* of
+      `ChatCommand` (it is still there, and still the path for every other surface), and porting the twelve
+      commands that need its plumbing. `ChatCommand` and `CliHost` therefore carry a legacy coverage floor in
+      `eng/coverage-baseline.json` — their new lines are tested, the 76 KB around them is not yet.
 - [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
       fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
-      same script drives the TUI and produces the same transcript items. **Deferred with T049**: a parity
-      test needs both surfaces behind one loop, and today only the console surface is wired.
+      same script drives the TUI and produces the same transcript items. **Still deferred**: the transcript
+      side is now possible (both surfaces fold the same `TranscriptBuilder`, and a scripted run through
+      `TuiChatCommand` is a test), but "byte-identical plain text" needs a plain renderer from transcript
+      items, which does not exist yet; `--plain` today selects the console observer, which is the baseline
+      itself. That renderer is the next slice's first task.
 - [x] **T051** [US1] `tests/.../Tui/ChatLoopTests.cs`: every slash command reaches its handler; `Tab`
       flips mode; `Shift+Tab` flips approval; `Ctrl+C` aborts a running turn and leaves the session
       resumable; `Ctrl+D` exits only on an empty composer. **As built**: 32 cases across `ChatLoopTests` and

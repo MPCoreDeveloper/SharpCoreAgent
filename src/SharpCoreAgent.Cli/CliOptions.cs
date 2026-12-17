@@ -1,4 +1,5 @@
 using System.Globalization;
+using SharpCoreAgent.Cli.Tui;
 using SharpCoreAgent.DependencyInjection;
 using SharpCoreAgent.Domain.Agents;
 using SharpCoreAgent.Domain.Errors;
@@ -469,6 +470,26 @@ internal sealed record CliOptions
 
     /// <summary>Gets a value indicating whether thinking and tool summaries are suppressed.</summary>
     public bool Quiet { get; init; }
+
+    /// <summary>Gets a value indicating whether the full-screen session was asked for explicitly.</summary>
+    /// <remarks>
+    /// Opt-in while the port is in progress. The plan's end state is that the TUI is what a terminal gets by
+    /// default and these flags decide when it does not; today the console renderer is still the surface that
+    /// ships, so asking for the TUI has to be a decision the developer types rather than a surprise.
+    /// </remarks>
+    public bool Tui { get; init; }
+
+    /// <summary>Gets a value indicating whether the console surface was forced.</summary>
+    public bool NoTui { get; init; }
+
+    /// <summary>Gets a value indicating whether output should be plain, one linear line per event.</summary>
+    public bool Plain { get; init; }
+
+    /// <summary>Gets the palette the full-screen session starts with, or null for <c>auto</c>.</summary>
+    public string? ThemeId { get; init; }
+
+    /// <summary>Gets the file that overrides key bindings, or null for the shipped map.</summary>
+    public string? KeyMapPath { get; init; }
 
     /// <summary>Gets a value indicating whether diagnostics are shown.</summary>
     public bool Verbose { get; init; }
@@ -2257,6 +2278,30 @@ internal sealed record CliOptions
         : throw new CliUsageException($"unknown colour mode '{value}'.", "Use auto, always or never.");
 
     /// <summary>
+    /// Validates the palette a <c>--theme</c> flag names.
+    /// </summary>
+    /// <param name="value">The identifier.</param>
+    /// <returns>The identifier, as typed.</returns>
+    /// <exception cref="CliUsageException">The identifier is not in the catalog.</exception>
+    /// <remarks>
+    /// A palette name is checked here rather than silently resolved: <c>ThemeCatalog.Find</c> falls back to
+    /// <c>auto</c>, which is the right behaviour at runtime (a stale setting should not stop a session) and the
+    /// wrong one at the command line, where a typo should be a sentence rather than a palette the developer did
+    /// not ask for.
+    /// </remarks>
+    private static string ParseTheme(string value)
+    {
+        if (ThemeCatalog.Definitions.Any(definition =>
+            string.Equals(definition.Id, value, StringComparison.OrdinalIgnoreCase)))
+        {
+            return value;
+        }
+
+        var ids = string.Join(", ", ThemeCatalog.Definitions.Select(definition => definition.Id));
+        throw new CliUsageException($"unknown theme '{value}'.", $"Use one of: {ids}.");
+    }
+
+    /// <summary>
     /// Validates the text a role flag was given and returns it unchanged.
     /// </summary>
     /// <param name="flag">The flag, for the message.</param>
@@ -2524,6 +2569,23 @@ internal sealed record CliOptions
 
             case "--verbose":
                 return options with { Verbose = true };
+
+            case "--tui":
+                return options with { Tui = true };
+
+            case "--no-tui":
+                // A veto, not a toggle: the flag exists for the case where something else asked for the screen
+                // (a future config file, an alias), so a later --tui must not talk it out of it.
+                return options with { NoTui = true };
+
+            case "--plain":
+                return options with { Plain = true };
+
+            case "--theme":
+                return options with { ThemeId = ParseTheme(TakeValue(args, ref index, name)) };
+
+            case "--keymap":
+                return options with { KeyMapPath = TakeValue(args, ref index, name) };
 
             case "--no-index":
                 return options with { IndexEnabled = false };

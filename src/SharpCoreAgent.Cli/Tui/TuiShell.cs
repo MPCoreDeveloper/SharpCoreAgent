@@ -1,5 +1,6 @@
 using SharpCoreAgent.Application.Transcript;
 using SharpCoreAgent.Cli.Tui.Dialogs;
+using SharpCoreAgent.Domain.Agents;
 
 namespace SharpCoreAgent.Cli.Tui;
 
@@ -198,6 +199,53 @@ public sealed class TuiShell
         if (Dialogs.Focused is { } dialog)
         {
             new DialogRenderer(Theme, _glyphs).Render(screen, dialog);
+        }
+    }
+
+    /// <summary>
+    /// Shows an approval question and waits for the answer.
+    /// </summary>
+    /// <param name="request">What is about to run.</param>
+    /// <param name="cancellationToken">Cancels the question, which denies.</param>
+    /// <returns>The developer's answer; a cancellation is a denial.</returns>
+    /// <remarks>
+    /// The wait is event-driven: the host raises <see cref="DialogHost.Closed"/> when the dialog leaves the
+    /// stack, and the answer is read from the dialog itself. A cancelled token closes the dialog the same way
+    /// <c>Esc</c> does, so the loop sees one denial path rather than two.
+    /// </remarks>
+    public async ValueTask<ApprovalOutcome> AskApprovalAsync(
+        ToolApprovalRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var dialog = new ApprovalDialog(request);
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        void OnClosed(Dialog closed)
+        {
+            if (ReferenceEquals(closed, dialog))
+            {
+                answered.TrySetResult();
+            }
+        }
+
+        Dialogs.Closed += OnClosed;
+        using var registration = cancellationToken.Register(() =>
+        {
+            dialog.Cancel();
+            Dialogs.Prune();
+        });
+
+        try
+        {
+            Dialogs.Open(dialog);
+            await answered.Task.ConfigureAwait(false);
+            return dialog.Decision;
+        }
+        finally
+        {
+            Dialogs.Closed -= OnClosed;
         }
     }
 

@@ -59,6 +59,9 @@ public sealed class ScriptedTerminal : ITerminal
         _keys.Count > 0 ? _keys.Dequeue() : TerminalKey.Press(TerminalKeyKind.Unknown);
 
     /// <inheritdoc />
+    public bool KeyAvailable => _keys.Count > 0;
+
+    /// <inheritdoc />
     public void EnterAlternateScreen()
     {
         _output.Append("\u001b[?1049h");

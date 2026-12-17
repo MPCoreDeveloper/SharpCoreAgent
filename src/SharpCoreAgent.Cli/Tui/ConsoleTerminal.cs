@@ -37,6 +37,30 @@ public sealed class ConsoleTerminal : ITerminal
     public bool IsInteractive { get; }
 
     /// <inheritdoc />
+    public bool KeyAvailable
+    {
+        get
+        {
+            // `Console.KeyAvailable` throws when the input is not a console (a pipe, a unit-test host), which
+            // is the same situation IsInteractive already describes, so the guard is the answer rather than a
+            // second source of truth.
+            if (!IsInteractive)
+            {
+                return false;
+            }
+
+            try
+            {
+                return Console.KeyAvailable;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <inheritdoc />
     public int Width => Measure(() => Console.WindowWidth, fallback: 80);
 
     /// <inheritdoc />

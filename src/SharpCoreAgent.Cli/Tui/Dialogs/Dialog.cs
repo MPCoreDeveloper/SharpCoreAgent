@@ -138,6 +138,17 @@ public sealed class DialogHost
     }
 
     /// <summary>
+    /// Raised when a dialog leaves the stack, so a caller waiting on an answer can stop polling for one.
+    /// </summary>
+    /// <remarks>
+    /// Approval is the caller: the loop's port is a <c>ValueTask</c>, and a loop that woke every twenty
+    /// milliseconds to see whether a question had been answered would spend a frame's budget on asking. The
+    /// event is raised from <see cref="Prune"/> — the one place a dialog stops being focused — so a dialog that
+    /// closes itself, is cancelled by <c>Esc</c>, or is pruned from below all notify the same way.
+    /// </remarks>
+    public event Action<Dialog>? Closed;
+
+    /// <summary>
     /// Routes a key to the focused dialog.
     /// </summary>
     /// <param name="key">The key.</param>
@@ -178,7 +189,9 @@ public sealed class DialogHost
     {
         while (_open.Count > 0 && _open[^1].IsClosed)
         {
+            var closed = _open[^1];
             _open.RemoveAt(_open.Count - 1);
+            Closed?.Invoke(closed);
         }
     }
 }

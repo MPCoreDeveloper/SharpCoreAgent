@@ -1,6 +1,8 @@
 using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using SharpCoreAgent.Application;
+using SharpCoreAgent.Application.Transcript;
+using SharpCoreAgent.Cli.Tui;
 using SharpCoreAgent.Domain;
 using SharpCoreAgent.Domain.Agents;
 using SharpCoreAgent.Domain.Conversation;
@@ -43,7 +45,16 @@ internal static class ChatCommand
             return ExitCodes.Usage;
         }
 
-        using var provider = CliHost.Build(cli);
+        // The surface is decided before the container because the container has to know who answers an
+        // approval: a TUI question is a dialog, and the agent's approver is fixed at construction.
+        var surface = SurfaceSelection.Choose(
+            cli,
+            Console.IsInputRedirected,
+            Console.IsOutputRedirected,
+            Environment.GetEnvironmentVariable("TERM"));
+        var broker = surface == ChatSurface.Tui ? new TuiApprovalBroker() : null;
+
+        using var provider = CliHost.Build(cli, broker);
         var baseModel = provider.GetRequiredService<ModelDescriptor>();
         var credentials = provider.GetRequiredService<ICredentialStore>();
         var store = provider.GetRequiredService<ISessionStore>();
@@ -135,6 +146,14 @@ internal static class ChatCommand
             {
                 await WriteBannerAsync(session, cli, path, theme, provider.GetService<McpToolHost>(), scope.ExitToken).ConfigureAwait(false);
             }
+        }
+
+        if (surface == ChatSurface.Tui)
+        {
+            // The screen is the banner: a status bar carries the same facts on every frame, and printing the
+            // console's header first would scroll away under the alternate screen.
+            return await RunTuiAsync(cli, scope, provider, broker!, workspace!.Root, session, store, agent, path)
+                .ConfigureAwait(false);
         }
 
         return await RunLoopAsync(provider, cli, scope, session, store, agent, observer, path, theme, settingsFile).ConfigureAwait(false);
@@ -559,6 +578,135 @@ internal static class ChatCommand
         finally
         {
             scope.EndTurn();
+        }
+    }
+
+    /// <summary>
+    /// Runs the full-screen session and returns the code the conversation ends with.
+    /// </summary>
+    /// <param name="cli">The parsed command line.</param>
+    /// <param name="scope">Supplies the process token.</param>
+    /// <param name="provider">The container the turns run in.</param>
+    /// <param name="broker">The approver the container was built with.</param>
+    /// <param name="workspaceRoot">The workspace, for the status bar.</param>
+    /// <param name="session">The conversation.</param>
+    /// <param name="store">The session store, for the final save.</param>
+    /// <param name="agent">The agent that runs the turns.</param>
+    /// <param name="path">The transcript path.</param>
+    /// <returns><see cref="ExitCodes.Success"/>, or <see cref="ExitCodes.Budget"/> when the session was left paused.</returns>
+    private static async Task<int> RunTuiAsync(
+        CliOptions cli,
+        CancellationScope scope,
+        IServiceProvider provider,
+        TuiApprovalBroker broker,
+        string workspaceRoot,
+        AgentSession session,
+        ISessionStore store,
+        CodingAgent agent,
+        string path)
+    {
+        var theme = ThemeCatalog.Resolve(cli.ThemeId);
+        var terminal = new ConsoleTerminal();
+        var keys = LoadKeyMap(cli.KeyMapPath, Console.Error);
+        var observer = new TuiObserver(new TranscriptBuilder());
+        var loop = new TuiChatLoop(observer, new AgentTurnRunner(provider, cli, agent, session, scope));
+        var status = TuiChatCommand.Status(workspaceRoot, session.ActiveModel, session.Mode, session.Approval);
+        var shell = new TuiShell(loop, theme, status, keys);
+
+        // Attaching is what turns the broker from "deny everything" into "ask the developer"; detaching in the
+        // finally is what stops a late question from being drawn after the terminal has been restored.
+        broker.Attach(shell.AskApprovalAsync);
+        try
+        {
+            observer.Transcript.AddNotice(
+                NoticeKind.Info,
+                "Ctrl+K commands · Tab mode · Enter send · Ctrl+C stop · Ctrl+D leave");
+
+            await TuiChatCommand.RunAsync(terminal, observer, shell, scope.ExitToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            broker.Detach();
+        }
+
+        // A paused session is not a clean end: the transcript holds unfinished work, and a script that checks
+        // the exit code has to be able to tell (the console loop makes the same distinction).
+        var exit = await FinishAsync(cli, scope, session, store, path).ConfigureAwait(false);
+        return loop.PausedForBudget && exit == ExitCodes.Success ? ExitCodes.Budget : exit;
+    }
+
+    /// <summary>
+    /// Reads the key map a <c>--keymap</c> flag names.
+    /// </summary>
+    /// <param name="path">The file, or null for the shipped map.</param>
+    /// <param name="error">Where a bad line is reported.</param>
+    /// <returns>The map; the shipped one when no file was named or the file cannot be used.</returns>
+    /// <remarks>
+    /// A key map file is a convenience, so a broken one must not cost the session: the errors are printed and
+    /// the defaults stay in force, which is the same fail-open rule the settings file follows.
+    /// </remarks>
+    private static KeyMap LoadKeyMap(string? path, TextWriter error)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            return KeyMap.Default;
+        }
+
+        try
+        {
+            var overrides = File.ReadAllLines(path)
+                .Select(line => line.Trim())
+                .Where(line => line.Length > 0 && !line.StartsWith('#'))
+                .Select(line => line.Split('=', 2, StringSplitOptions.TrimEntries))
+                .Where(parts => parts.Length == 2)
+                .Select(parts => KeyValuePair.Create(parts[0], parts[1]))
+                .ToArray();
+
+            var map = KeyMap.Parse(overrides, out var errors);
+            foreach (var message in errors)
+            {
+                error.WriteLine($"warning: keymap: {message}");
+            }
+
+            return map;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error.WriteLine($"warning: keymap '{path}' could not be read: {ex.Message}");
+            return KeyMap.Default;
+        }
+    }
+
+    /// <summary>
+    /// Runs a prompt through the agent on the full-screen session's behalf.
+    /// </summary>
+    /// <remarks>
+    /// The mapping from <see cref="AgentOutcome"/> to <see cref="ChatTurnStatus"/> is the whole content: the
+    /// screen has to tell "the budget ran out" (a pause the developer can resume) from "the provider failed"
+    /// (an error) and from "the developer stopped it" (neither).
+    /// </remarks>
+    private sealed class AgentTurnRunner(
+        IServiceProvider provider,
+        CliOptions cli,
+        CodingAgent agent,
+        AgentSession session,
+        CancellationScope scope) : IChatTurnRunner
+    {
+        public async ValueTask<ChatTurnResult> RunAsync(
+            string prompt,
+            IAgentObserver observer,
+            CancellationToken cancellationToken)
+        {
+            var report = await RunTurnAsync(provider, cli, agent, session, prompt, observer, scope)
+                .ConfigureAwait(false);
+
+            return report.Outcome switch
+            {
+                AgentOutcome.Completed => new ChatTurnResult(ChatTurnStatus.Completed),
+                AgentOutcome.BudgetExhausted => new ChatTurnResult(ChatTurnStatus.BudgetExhausted),
+                AgentOutcome.Cancelled => new ChatTurnResult(ChatTurnStatus.Aborted),
+                _ => new ChatTurnResult(ChatTurnStatus.Failed, report.Detail),
+            };
         }
     }
 

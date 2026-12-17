@@ -32,6 +32,9 @@ public interface ITerminal
     /// <summary>Flushes what was written.</summary>
     void Flush();
 
+    /// <summary>Gets a value indicating whether a key is waiting, so a frame can be painted while the session is idle.</summary>
+    bool KeyAvailable { get; }
+
     /// <summary>Blocks until the next key arrives.</summary>
     /// <returns>The key.</returns>
     TerminalKey ReadKey();

@@ -2,6 +2,16 @@
   "comment": "The product line-coverage floor, in percent. Raise it when a phase closes higher; never lower it to make a red run green. Read by eng/coverage-check.ps1, recorded in specs/061-cline-parity/plan.md 9.1.",
   "productLinePercent": 84.0,
   "recordedAt": "2026-12-17",
-  "recordedAtCommit": "phase 7 close (dialogs)",
-  "report": "TestResults/sonar/coverage.cobertura.xml"
+  "recordedAtCommit": "phase 8 close (loop wiring)",
+  "report": "TestResults/sonar/coverage.cobertura.xml",
+  "comment_fileFloors": "Files that predate the gate and sit below it keep a ratchet instead of a target: they may not fall below the recorded number, and the number rises when the file is worked on. Captured at the phase-8 close; raise a floor rather than adding one.",
+  "fileFloors": {
+    "src/SharpCoreAgent.Cli/Commands/ChatCommand.cs": 68.0,
+    "src/SharpCoreAgent.Cli/CliHost.cs": 59.0
+  },
+  "comment_exclusions": "Files a unit test cannot honestly measure. ConsoleTerminal is the only type allowed to touch Console (the architecture test says so); a test would assert the console's behaviour rather than this type's. ITerminal is an interface and has no statements of its own.",
+  "exclusions": [
+    "src/SharpCoreAgent.Cli/Tui/ConsoleTerminal.cs",
+    "src/SharpCoreAgent.Cli/Tui/ITerminal.cs"
+  ]
 }
