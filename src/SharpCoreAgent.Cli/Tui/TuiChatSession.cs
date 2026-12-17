@@ -95,6 +95,12 @@ internal static class TuiChatSession
             broker.Detach();
         }
 
+        // The developer switch prints the fold as data and changes nothing else: it runs after the session so
+        // the dump is the whole transcript, not the part that existed when the flag was parsed.
+        if (cli.DumpTranscript)
+        {
+            TranscriptDump.Write(observer.Transcript.Snapshot(), output);
+        }
         // A paused session is not a clean end: the transcript holds unfinished work, and a script that checks
         // the exit code has to be able to tell (the console loop makes the same distinction).
         var exit = await ConsoleLoop.FinishAsync(cli, scope, session, target.Store, target.Path, error).ConfigureAwait(false);

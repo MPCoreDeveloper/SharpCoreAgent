@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Reflection;
 
 namespace SharpCoreAgent.Cli;
@@ -101,6 +101,7 @@ internal static class HelpText
           --plain                  run, chat   off         one linear line per event, for a pipe or a screen reader
           --theme <id>             run, chat   auto        a palette from /theme; a typo is refused, not ignored
           --keymap <file>          run, chat   —           override key bindings; a broken file warns and the defaults stay
+          --dump-transcript        chat        off         developer switch: print the folded transcript items as JSON lines after the session (needs --tui)
           --                       run         —           everything after it is part of the prompt
 
           A role is the model one job runs on: --planner for a plan turn, --executor for an act turn, and the

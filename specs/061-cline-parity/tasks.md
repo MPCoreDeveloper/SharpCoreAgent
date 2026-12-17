@@ -47,9 +47,19 @@ approved; nothing here may grow a P1+ behaviour (no `@`-mentions, no policy cate
       approval prompt: `write to notes.txt` under `--approval ask` is a denial, not an edit. It became the
       edit case only when the scenario passed `--approval allow`, which is now written into the scenario list
       with the reason beside it.
-- [ ] **T003** Add the developer-only switch the round needs: a `--dump-transcript` flag that prints the
+- [x] **T003** Add the developer-only switch the round needs: a `--dump-transcript` flag that prints the
       folded presenter items as JSON for one demo turn (internal, documented only in `HelpText`'s hidden
       section). It exists so `TranscriptBuilder` can be exercised before any renderer does.
+      **As built**: `--dump-transcript` is parsed into `CliOptions.DumpTranscript`, listed in `HelpText` as a
+      developer switch rather than a feature, and honoured by `TuiChatSession` after the session: the folded
+      items go through `Sessions/TranscriptDump` as one JSON object per line. The writer is hand-written
+      rather than `JsonSerializer` on purpose — the items are a closed hierarchy and an explicit writer says
+      which fields a reader may rely on, including that no colour, width or layout leaks into the shape. Seven
+      cases in `TranscriptDumpTests` pin those fields (images only when present, a pending approval, a summary
+      that carries the report rather than prose, and an item type nobody has taught the writer yet, which is
+      still named), plus one end-to-end case that runs a scripted session with the switch and reads the dump
+      back from stdout. What it is not: a console flag. The console surface does not fold events, so the switch
+      changes nothing there and the help line says so.
 - [x] **T004** Phase close: build 0 warnings, suite green (T001's numbers unchanged by T003). **Closed late**:
       T003 was deferred to T010 by decision, so the only condition was the green tree, which held at every
       commit of the phase.
@@ -125,9 +135,12 @@ what the architecture tests police for the rest of the program.
       `PublicAPI.*.txt` by the deviation recorded in the Domain project file, and this program does not
       reverse it; `contracts/csharp.md` §API snapshots states the rule. `RS0016`/`RS0017` stay enforced
       where the snapshot exists.
-- [ ] **T010** [US1] *Deferred to Phase 8*: `--dump-transcript` earns its place when `ParityTests` needs a
+- [x] **T010** [US1] *Deferred to Phase 8*: `--dump-transcript` earns its place when `ParityTests` needs a
       second view of the same stream; the presenter is already covered by `TranscriptBuilderTests`, so no
       behaviour waits on this flag.
+      **Closed by T003**: the switch exists now, so the deferral has been paid rather than dropped. It is not
+      wired into `ParityTests` yet — T050 is where a second view of the same stream is first wanted — but the
+      flag, the writer and their cases are in place, which is what this task was waiting for.
 - [x] **T011** Phase close: Release build 0 warnings (whole solution, `-m:1`), full suite **1,991 total,
       1,990 succeeded, 1 skipped (pre-existing latency harness), 0 failed**. The known background-command
       race passed on this run; it was reproduced once and rerun green before the presenter landed, so it is
@@ -238,7 +251,7 @@ what the architecture tests police for the rest of the program.
       degrades to it instead of failing the frame (LSP: both satisfy the contract).
       *Deferred to Phase 8*: the adapter is a registration decision (startup cost, adapter availability) and
       Phase 8 is where the composition root learns to choose between two implementations.
-- [x] **T032** `Cli/Tui/Blocks/DiffBlock.cs`: parse `Domain.Text.UnifiedDiff` output into numbered rows
+- [x] **T032** `Cli/Tui/DiffRenderer.cs`: parse `Domain.Text.UnifiedDiff` output into numbered rows
       with tinted backgrounds, `+`/`-` signs, hunk headers, and the 200-row collapse with a `Ctrl+O`
       expansion. **As built**: `DiffRenderer` (hunk-aware new-line numbers, added/removed surfaces from the
       theme, 40-head/20-tail collapse with the hidden count) wired into `ApprovalRenderer` whenever a preview

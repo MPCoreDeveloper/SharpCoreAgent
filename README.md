@@ -1194,7 +1194,7 @@ the second duplicates settings that would drift.
   session-scoped commands (`/model`, `/roles`, `/compact`, `/budget`, `/usage`, `/cost`, `/files`, `/session`,
   `/roots`) answer from the same reports the console prints, approval is a panel rather than a prompt, and
   `--theme`/`--keymap`/`--plain`/`--no-tui` are parsed with a redirected stream or `TERM=dumb` falling back.
-  The suite is **2,387 tests** (2,384 passing, 3 deliberate skips) at **zero compiler warnings**, with the
+  The suite is **2,395 tests** (2,392 passing, 3 deliberate skips) at **zero compiler warnings**, with the
   product at **84.2% line coverage** (floor in `eng/coverage-baseline.json`, enforced by
   `eng/coverage-check.ps1`). All seventeen commands now work in the panel, `/review` and `/undo` included —
   the reviewer turn and the checkpoint journal moved into `TuiReviewer` and `TuiUndo` with their own tests.

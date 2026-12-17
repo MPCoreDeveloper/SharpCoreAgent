@@ -485,6 +485,15 @@ internal sealed record CliOptions
     /// <summary>Gets a value indicating whether output should be plain, one linear line per event.</summary>
     public bool Plain { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether the folded presenter items are printed as JSON lines instead of drawn.
+    /// </summary>
+    /// <remarks>
+    /// A developer switch documented in <c>HelpText</c> as such. It is only meaningful with <c>--tui</c>, because
+    /// that is the surface that folds its events into a transcript; on the console it changes nothing.
+    /// </remarks>
+    public bool DumpTranscript { get; init; }
+
     /// <summary>Gets the palette the full-screen session starts with, or null for <c>auto</c>.</summary>
     public string? ThemeId { get; init; }
 
@@ -2580,6 +2589,12 @@ internal sealed record CliOptions
 
             case "--plain":
                 return options with { Plain = true };
+
+            case "--dump-transcript":
+                // A developer switch, not a feature: it makes the folded presenter items readable as data, which
+                // is what a fixture of the fold needs. It prints instead of drawing, so it only means something
+                // for the full-screen session, where a TranscriptBuilder exists.
+                return options with { DumpTranscript = true };
 
             case "--theme":
                 return options with { ThemeId = ParseTheme(TakeValue(args, ref index, name)) };

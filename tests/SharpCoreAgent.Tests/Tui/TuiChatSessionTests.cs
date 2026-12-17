@@ -88,6 +88,37 @@ public sealed class TuiChatSessionTests
         Assert.Contains("no turn has run yet", terminal.Output, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task TheDumpSwitchPrintsTheFoldAsJsonLines()
+    {
+        using var workspace = ToolTestWorkspace.Create();
+        using var scope = new CancellationScope();
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        var terminal = new ScriptedTerminal { Width = 80, Height = 24 };
+        terminal.Enqueue(TerminalKey.FromCharacter(new System.Text.Rune('d'), ConsoleModifiers.Control));
+
+        var code = await TuiChatSession.RunAsync(
+            CliOptions.Parse(["--no-session", "--dump-transcript"], _ => null),
+            scope,
+            provider,
+            new TuiApprovalBroker(),
+            workspace.Root,
+            new TuiSessionTarget(Session(workspace), new JsonFileSessionStore(), "sessions/one.json"),
+            agent: null!,
+            terminal,
+            output,
+            error);
+
+        Assert.Equal(ExitCodes.Success, code);
+
+        // The session greets the developer with one notice, so the dump is that notice as a JSON line — the
+        // smallest end-to-end proof that the switch reaches the fold rather than the screen.
+        Assert.Contains("{\"type\":\"notice\"", output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("\u001b", output.ToString(), StringComparison.Ordinal);
+    }
+
     private static AgentSession Session(ToolTestWorkspace workspace) =>
         new(
             Workspace.Create(workspace.Root),
