@@ -1124,6 +1124,17 @@ the second duplicates settings that would drift.
   coverage on changed code**, a security rating of **A with zero vulnerabilities and zero unreviewed
   hotspots**, and 90% overall as a tracked climb rather than a switch — the harness that measures it and
   the reasons it is a climb are in `specs/061-cline-parity/plan.md` §9.1.
+- **The higher bar is enforced, not just stated.** `eng/coverage-check.ps1` reads the Cobertura report the
+  test run already produces, asks git which `src/` files the change touches, and fails below 90% on any of
+  them; it also holds the product number at or above the floor in `eng/coverage-baseline.json` (83.8%, the
+  phase-6 close), so the floor rises when a phase raises it and a phase cannot quietly lower it. No token,
+  no scanner, no network — which is why it runs in the plain `ci.yml` job and on a laptop:
+
+  ```
+  dotnet test tests/SharpCoreAgent.Tests -c Release --coverage --coverage-output-format cobertura
+  pwsh ./eng/coverage-check.ps1 -Baseline origin/main
+  ```
+
 - **Mutation testing is the second opinion on the tests themselves — and it is deferred, with evidence.**
   The plan was Stryker.NET on the `Tui` surface with `"test-runner": "mtp"`, the runner Stryker added for
   Microsoft.Testing.Platform. Two versions were tried and neither produces a usable run here: **5.2.0**

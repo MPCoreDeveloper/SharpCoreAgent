@@ -43,6 +43,10 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v4
+        with:
+          # The coverage gate diffs a pull request against its base branch, and a one-commit clone has no
+          # merge base to diff against. The repository is small, so full history is the cheaper trade.
+          fetch-depth: 0
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
@@ -69,8 +73,24 @@ jobs:
 
       - name: Test
         # Microsoft.Testing.Platform is selected by global.json's `test.runner`, so `dotnet test` runs the
-        # suite directly — no VSTest adapter, no trx conversion.
-        run: dotnet test tests/SharpCoreAgent.Tests/SharpCoreAgent.Tests.csproj -c Release --no-build
+        # suite directly — no VSTest adapter, no trx conversion. Coverage comes from MTP's own extension so
+        # the next step can read it; there is no collector to install.
+        run: >-
+          dotnet test tests/SharpCoreAgent.Tests/SharpCoreAgent.Tests.csproj -c Release --no-build
+          --coverage --coverage-output-format cobertura --coverage-output sonar/coverage.cobertura.xml
+
+      - name: Coverage gate
+        # The repository's own bar, which is higher than Sonar's 80% on new code: 90% on the files a change
+        # touches, and a product floor that only goes up (eng/coverage-baseline.json). It reads the report
+        # the test run just wrote, so it needs no token, no scanner and no network — which is the point of
+        # running it here rather than only in sonar.yml.
+        shell: pwsh
+        run: |
+          if ('${{ github.event_name }}' -eq 'pull_request') {
+            ./eng/coverage-check.ps1 -Baseline "origin/${{ github.base_ref }}"
+          } else {
+            ./eng/coverage-check.ps1 -SkipChanged
+          }
 
       - name: Pack the tool
         # The CLI is also the .NET tool `sharpcoreagent`; a package that will not pack is a green build
