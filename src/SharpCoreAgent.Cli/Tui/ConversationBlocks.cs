@@ -38,21 +38,17 @@ public sealed class UserMessageRenderer : BlockRenderer<UserMessageItem>
 }
 
 /// <summary>
-/// The model's answer, wrapped to the region. Markdown rendering arrives in Phase 5; this block is deliberately
-/// plain so the layout can be finished and tested before the parser exists.
+/// The model's answer, rendered as markdown: headings, lists, quotes, code and tables, with the inline styles
+/// the text actually uses.
 /// </summary>
 public sealed class AssistantTextRenderer : BlockRenderer<AssistantTextItem>
 {
+    private static readonly MarkdownRenderer Markdown = new();
+
     /// <inheritdoc />
     protected override IReadOnlyList<StyledLine> Render(AssistantTextItem item, BlockContext context)
     {
-        var wrapped = TextWidth.Wrap(item.Text, Math.Max(1, context.Width));
-        var lines = new List<StyledLine>(wrapped.Count + 1);
-        foreach (var line in wrapped)
-        {
-            lines.Add(StyledLine.Of(line, context.Theme.Text));
-        }
-
+        var lines = new List<StyledLine>(Markdown.Render(item.Text, context));
         lines.Add(StyledLine.Empty);
         return lines;
     }

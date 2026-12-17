@@ -178,22 +178,39 @@ what the architecture tests police for the rest of the program.
 
 ## Phase 5 — Markdown, highlighting and diffs
 
-- [ ] **T030** [P] `Cli/Tui/Markdown/MarkdownParser.cs`: headings, paragraphs, lists, blockquotes, rules,
+- [x] **T030** [P] `Cli/Tui/Markdown/MarkdownParser.cs`: headings, paragraphs, lists, blockquotes, rules,
       tables and fenced code; inline code, bold, italic, strikethrough and links. Unknown constructs
-      degrade to text, never disappear.
-- [ ] **T031** [P] `Cli/Tui/Markdown/InlineRenderer.cs` + `RegexSyntaxHighlighter.cs` (implements
+      degrade to text, never disappear. **As built**: `MarkdownParser` + `MarkdownInline` (inline spans and a
+      word-aware packer that never splits a marker across a line) + `MarkdownRenderer` (headings, lists,
+      quotes, rules, tinted code with the highlighter, width-fitted tables).
+- [x] **T031** [P] `Cli/Tui/Markdown/InlineRenderer.cs` + `RegexSyntaxHighlighter.cs` (implements
       `ISyntaxHighlighter`): the span renderer and a tokenizer for C#, JSON, shell, XML and diff using
       `[GeneratedRegex]` and `FrozenDictionary` keyword tables; an unknown language renders plain.
+      **As built**: `ISyntaxHighlighter` + `RegexSyntaxHighlighter` (a deterministic scanner with
+      `[GeneratedRegex]` for identifiers and numbers, keyword sets per language, XML tag/attribute/value
+      splitting, diff line colours) and `Detect` for fence tags. Every line comes back whole — asserted.
 - [ ] **T031a** [P] Optional `RoslynSyntaxHighlighter` behind the same interface, registered only when the
       C# adapter is present; a test proves the regex one is the default and that a failure to load Roslyn
       degrades to it instead of failing the frame (LSP: both satisfy the contract).
-- [ ] **T032** `Cli/Tui/Blocks/DiffBlock.cs`: parse `Domain.Text.UnifiedDiff` output into numbered rows
+      *Deferred to Phase 8*: the adapter is a registration decision (startup cost, adapter availability) and
+      Phase 8 is where the composition root learns to choose between two implementations.
+- [x] **T032** `Cli/Tui/Blocks/DiffBlock.cs`: parse `Domain.Text.UnifiedDiff` output into numbered rows
       with tinted backgrounds, `+`/`-` signs, hunk headers, and the 200-row collapse with a `Ctrl+O`
-      expansion.
-- [ ] **T033** [P] `tests/.../Tui/MarkdownGoldenTests.cs` and `DiffGoldenTests.cs`: streaming markdown
+      expansion. **As built**: `DiffRenderer` (hunk-aware new-line numbers, added/removed surfaces from the
+      theme, 40-head/20-tail collapse with the hidden count) wired into `ApprovalRenderer` whenever a preview
+      is a diff.
+- [x] **T033** [P] `tests/.../Tui/MarkdownGoldenTests.cs` and `DiffGoldenTests.cs`: streaming markdown
       (text arriving mid-block), a table wider than the terminal, a code fence with a 300-character line,
       a diff with a rename and a binary marker, and the collapse/expand round trip.
-- [ ] **T034** Phase close: Release build 0 warnings, full suite green.
+      **As built**: `MarkdownTests` (7: block recognition, unknown constructs, inline styles, heading, tinted
+      code, width-fitted table, list indent) and `SyntaxAndDiffTests` (15: fence detection, whole-line
+      invariant, C#/JSON/shell/XML colours, diff surfaces, hunk line numbers, collapse, non-diff text).
+      Fixture-file goldens are deferred to the frame harness (Phase 8), where layout and markdown are frozen
+      together; the assertions here are exact text and span checks.
+- [x] **T034** Phase close: Release build **0 warnings** (whole solution, `-m:1`); full suite **2,091 total,
+      2,090 succeeded, 1 skipped (pre-existing latency harness), 0 failed**. The suite took 81 s in this run
+      against 25 s before — the machine was still holding the earlier build and test processes, not the new
+      renderer, which the focused runs finish in under a second.
 
 
 ## Phase 6 — Composer

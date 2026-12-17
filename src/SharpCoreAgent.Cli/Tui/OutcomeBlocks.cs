@@ -122,17 +122,24 @@ public sealed class ApprovalRenderer : BlockRenderer<ApprovalItem>
 
         if (!string.IsNullOrWhiteSpace(item.Preview))
         {
-            foreach (var preview in item.Preview.Split('\n').Take(20))
+            if (LooksLikeDiff(item.Preview))
             {
-                var line = preview.TrimEnd('\r');
-                if (line.Length == 0)
+                lines.AddRange(DiffRenderer.Render(item.Preview, context));
+            }
+            else
+            {
+                foreach (var preview in item.Preview.Split('\n').Take(20))
                 {
-                    continue;
-                }
+                    var line = preview.TrimEnd('\r');
+                    if (line.Length == 0)
+                    {
+                        continue;
+                    }
 
-                lines.Add(StyledLine.Of(
-                    new StyledSpan("  " + context.Glyphs.Gutter + " ", context.Theme.Accents.Muted),
-                    new StyledSpan(TextWidth.Truncate(line, Math.Max(1, context.Width - 4)), context.Theme.Accents.Muted, null, CellStyle.Dim)));
+                    lines.Add(StyledLine.Of(
+                        new StyledSpan("  " + context.Glyphs.Gutter + " ", context.Theme.Accents.Muted),
+                        new StyledSpan(TextWidth.Truncate(line, Math.Max(1, context.Width - 4)), context.Theme.Accents.Muted, null, CellStyle.Dim)));
+                }
             }
         }
 
@@ -153,4 +160,9 @@ public sealed class ApprovalRenderer : BlockRenderer<ApprovalItem>
         lines.Add(StyledLine.Empty);
         return lines;
     }
+
+    private static bool LooksLikeDiff(string preview) =>
+        preview.StartsWith("@@", StringComparison.Ordinal)
+        || preview.StartsWith("diff --git", StringComparison.Ordinal)
+        || preview.Contains("\n@@", StringComparison.Ordinal);
 }
