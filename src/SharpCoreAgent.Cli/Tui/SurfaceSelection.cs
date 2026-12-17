@@ -73,4 +73,22 @@ internal static class SurfaceSelection
             ? ChatSurface.Console
             : ChatSurface.Tui;
     }
+
+    /// <summary>
+    /// Answers the palette a chosen surface renders with.
+    /// </summary>
+    /// <param name="surface">The surface that won <see cref="Choose"/>.</param>
+    /// <param name="chosen">The palette the command line and terminal produced.</param>
+    /// <returns>The palette to paint with.</returns>
+    /// <remarks>
+    /// <c>--plain</c> is a promise of linear text with no decoration — for a pipe, a screen reader or a log —
+    /// so it wins over <c>--color always</c> as well as over a terminal that would allow colour. The other
+    /// surfaces keep the palette they were given; JSON does not paint at all.
+    /// </remarks>
+    public static AnsiTheme PaletteFor(ChatSurface surface, AnsiTheme chosen)
+    {
+        ArgumentNullException.ThrowIfNull(chosen);
+
+        return surface == ChatSurface.Plain ? AnsiTheme.Plain : chosen;
+    }
 }

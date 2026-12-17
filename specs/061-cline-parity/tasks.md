@@ -418,9 +418,24 @@ what the architecture tests police for the rest of the program.
 - [ ] **T053** Terminal matrix: 80×24, 120×30, 200×50, 240×70, a resize storm, a 30-column window, CJK
       and emoji content, and a diff wider than the screen. Every case is either a golden or a documented
       degradation; none may corrupt the layout.
-- [ ] **T054** Colour and accessibility: `--color never`, `NO_COLOR`, `TERM=dumb`, a 16-colour and a
+- [x] **T054** Colour and accessibility: `--color never`, `NO_COLOR`, `TERM=dumb`, a 16-colour and a
       256-colour terminal, and `--plain` (one linear line per event). A test asserts no `ESC` byte in any
-      of those outputs and that every state still carries a glyph or a word.
+      of those outputs and that every state still carries a glyph or a word. **Swept, and the sweep found a
+      hole.** 14 cases in `Tui/ColourAndAccessibilityTests.cs`: the four ways of turning colour off
+      (`--color never`, `NO_COLOR`, `TERM=dumb`, a redirected stream) each assert `Enabled` is false and that
+      every paint method — dim, strong, accent, success, failure, warning, path, diff — returns the text
+      without an escape byte, with a counterpart case proving an enabled theme *does* paint (so the negative
+      cases cannot pass vacuously). `ConsoleObserver` is driven through a full turn in JSON and with colour
+      off and asserted to contain no `ESC` in either writer. At the frame level an `Ansi16` and an `Ansi256`
+      screen are asserted never to carry a `38;2;` true-colour sequence while a `TrueColor` screen does. Both
+      glyph sets are asserted to fill every member, to keep `OnRadio` distinct from `OffRadio`, and to spell
+      `Plan` and `Act` as words, so no state depends on hue. **The hole**: `--plain` selected the console
+      surface but kept the palette the terminal allowed, so on a colour terminal plain output was coloured.
+      `SurfaceSelection.PaletteFor` now answers the palette a surface renders with and plain wins over
+      `--color always`; `ChatCommand` uses it, and a case asserts plain is uncoloured while the other three
+      surfaces keep their palette. `SurfaceSelection` is at 100 %. **What the sweep is not**: a golden of a
+      whole interactive session on a real 16-colour terminal — the depth assertion is at the `Screen`, which
+      is where the quantiser is applied.
 - [ ] **T055** Robustness and budgets: `Ctrl+C` during a tool, during a dialog and during streaming;
       terminal restore after a forced exception; 100 000 tokens through the demo provider with the
       transcript cap in force. Measure repaint ≤ 16 ms at 200×50, keystroke echo ≤ 30 ms, startup

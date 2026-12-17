@@ -59,7 +59,7 @@ internal static class ChatCommand
         var baseModel = provider.GetRequiredService<ModelDescriptor>();
         var credentials = provider.GetRequiredService<ICredentialStore>();
         var store = provider.GetRequiredService<ISessionStore>();
-        var theme = CliHost.ThemeFor(cli);
+        var theme = SurfaceSelection.PaletteFor(surface, CliHost.ThemeFor(cli));
 
         // Listing is a read of the workspace's own files, not a model turn: it must work without a key, an endpoint
         // or an MCP server. The path is resolved before the credential check for the same reason.

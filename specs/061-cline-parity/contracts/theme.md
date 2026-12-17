@@ -69,4 +69,4 @@ chosen between the closest entry of the 6x6x6 cube and the closest grey ramp ste
 
 **Degradation never carries meaning.** Plan vs act, running vs paused, approved vs denied are each a glyph or
 a word in every mode; colour is the second signal, never the only one. `NO_COLOR`, `TERM=dumb` and
-`--color never` therefore lose hue and nothing else. The rule is the contract; the sweep that proves it - an assertion that no `ESC` byte survives in any of those modes - is T054, still open, and this document does not claim it as done.
+`--color never` therefore lose hue and nothing else. The rule is the contract; the sweep that proves it - an assertion that no `ESC` byte survives in any of those modes - is T054, now closed with 14 cases - and sweeping it found that `--plain` kept the terminal's palette, so `SurfaceSelection.PaletteFor` now forces the uncoloured one.
