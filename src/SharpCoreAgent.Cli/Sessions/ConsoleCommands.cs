@@ -97,7 +97,7 @@ internal static class ConsoleCommands
             var keep = argument.Length == 0 ? 8 : ParseKeep(argument);
             var removed = session.Compact(keep);
             output.WriteLine(removed == 0
-                ? "nothing to compact: the transcript already fits"
+                ? SessionMessages.NothingToCompact
                 : $"compacted: dropped {removed} old message(s), kept the system prompts and the last {keep}");
             return new ConsoleCommandResult(true, last, null);
         }
@@ -128,7 +128,7 @@ internal static class ConsoleCommands
 
         if (Is(command, "/session"))
         {
-            output.WriteLine(cli.SaveSession ? path : "session saving is off (--no-session)");
+            output.WriteLine(cli.SaveSession ? path : SessionMessages.NoSession);
             return new ConsoleCommandResult(true, last, null);
         }
 

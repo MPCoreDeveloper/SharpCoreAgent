@@ -1,4 +1,5 @@
 using System.Globalization;
+using SharpCoreAgent.Cli.Sessions;
 using SharpCoreAgent.Application;
 using SharpCoreAgent.Application.Transcript;
 
@@ -32,7 +33,7 @@ internal static class TuiUndo
         {
             transcript.AddNotice(
                 NoticeKind.Info,
-                "undo: nothing to undo; no completed turn in this process changed a file");
+                SessionMessages.NothingToUndo);
             return;
         }
 

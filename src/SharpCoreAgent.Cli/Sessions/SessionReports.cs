@@ -54,7 +54,7 @@ internal static class SessionReports
         var usage = session.UsageByModel;
         if (usage.Count == 0)
         {
-            output.WriteLine(theme.Dim("no usage reported yet"));
+            output.WriteLine(theme.Dim(SessionMessages.NoUsage));
             return;
         }
 
@@ -86,7 +86,7 @@ internal static class SessionReports
         var report = CostReport.Create(session.UsageByModel);
         if (report.Lines.Count == 0)
         {
-            output.WriteLine(theme.Dim("no usage reported yet, so no cost is known"));
+            output.WriteLine(theme.Dim(SessionMessages.NoCost));
             return;
         }
 
@@ -155,7 +155,7 @@ internal static class SessionReports
     {
         if (last is null)
         {
-            output.WriteLine(theme.Dim("no turn has run yet"));
+            output.WriteLine(theme.Dim(SessionMessages.NoTurn));
             return;
         }
 

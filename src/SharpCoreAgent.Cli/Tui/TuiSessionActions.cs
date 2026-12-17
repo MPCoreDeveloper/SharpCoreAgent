@@ -1,4 +1,5 @@
 using System.Globalization;
+using SharpCoreAgent.Cli.Sessions;
 using SharpCoreAgent.Application;
 using SharpCoreAgent.Application.Transcript;
 using SharpCoreAgent.Domain.Agents;
@@ -98,7 +99,7 @@ internal sealed class TuiSessionActions : ITuiActions
             case TuiCommandKind.Session:
                 transcript.AddNotice(
                     NoticeKind.Info,
-                    _cli.SaveSession ? $"session: {_path}" : "session saving is off (--no-session)");
+                    _cli.SaveSession ? $"session: {_path}" : SessionMessages.NoSession);
                 break;
             case TuiCommandKind.Roots:
                 foreach (var line in Lines(RootListing.DescribeForConsole(_session.Workspace)))
@@ -201,7 +202,7 @@ internal sealed class TuiSessionActions : ITuiActions
         transcript.AddNotice(
             NoticeKind.Compaction,
             removed == 0
-                ? "nothing to compact: the transcript already fits"
+                ? SessionMessages.NothingToCompact
                 : $"compacted: dropped {removed} old message(s), kept the system prompts and the last {keep}");
     }
 
@@ -249,7 +250,7 @@ internal sealed class TuiSessionActions : ITuiActions
         var usage = _session.UsageByModel;
         if (usage.Count == 0)
         {
-            transcript.AddNotice(NoticeKind.Info, "no usage reported yet");
+            transcript.AddNotice(NoticeKind.Info, SessionMessages.NoUsage);
             return;
         }
 
@@ -270,7 +271,7 @@ internal sealed class TuiSessionActions : ITuiActions
         var report = CostReport.Create(_session.UsageByModel);
         if (report.Lines.Count == 0)
         {
-            transcript.AddNotice(NoticeKind.Info, "no usage reported yet, so no cost is known");
+            transcript.AddNotice(NoticeKind.Info, SessionMessages.NoCost);
             return;
         }
 
@@ -303,7 +304,7 @@ internal sealed class TuiSessionActions : ITuiActions
         var last = _lastReport?.Invoke();
         if (last is null)
         {
-            transcript.AddNotice(NoticeKind.Info, "no turn has run yet");
+            transcript.AddNotice(NoticeKind.Info, SessionMessages.NoTurn);
             return;
         }
 
@@ -328,4 +329,5 @@ internal sealed class TuiSessionActions : ITuiActions
 
     private static string[] Lines(string text) =>
         text.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-}
+}
+

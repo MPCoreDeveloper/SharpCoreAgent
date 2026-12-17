@@ -201,7 +201,7 @@ internal static class ConsoleSubsystems
         var undo = checkpoints.UndoLast();
         if (!undo.HadCheckpoint)
         {
-            output.WriteLine(theme.Dim("undo: nothing to undo; no completed turn in this process changed a file"));
+            output.WriteLine(theme.Dim(SessionMessages.NothingToUndo));
             return;
         }
 

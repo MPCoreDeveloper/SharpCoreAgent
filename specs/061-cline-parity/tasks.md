@@ -524,7 +524,18 @@ what the architecture tests police for the rest of the program.
       construction rather than by configuration. **What this audit does not prove**: that no `ESC` byte
       reaches stdout in every mode. That is a byte-level assertion across `--color never`, `NO_COLOR`,
       `TERM=dumb`, 16-colour, 256-colour and `--plain`, and it belongs to T054, which is still open. The
-      audit says the code paths give it a fair chance; it does not stand in for the sweep.
+      audit says the code paths give it a fair chance; it does not stand in for the sweep. **Sonar, after the
+      extraction**: `SonarAnalyzer.CSharp` 10.35.0.4138 runs on every build under `src/` (declared in
+      `src/Directory.Build.props`, pinned in `Directory.Packages.props`) and reports rather than blocks, so the
+      in-build output is what a developer without a token can read. It earned its keep twice during this work:
+      `S1144` named a private `SwitchModel` left behind by a cut, and `S6966` named three synchronous
+      `File.WriteAllText` calls in a new test. Both fixed; the Release build is at zero findings. The metric the
+      SonarCloud gate actually blocks on is duplications and coverage **on new code**, so that is what was
+      measured: seven sentences existed twice — once in the console, once in `TuiSessionActions`/`TuiUndo`
+      (`session saving is off`, `nothing to compact`, `no usage reported yet`, `no cost is known`, `no turn has
+      run yet`, `nothing to undo`) — and they are now `Sessions/SessionMessages` with one definition each, which
+      is also the fix for the bug those two copies would eventually have become. Coverage on the new and moved
+      files is 92,9–100 %, above the 90 % bar the gate applies to changed files.
 - [x] **T062** Full `dotnet build .\SharpCoreAgent.slnx -c Release` at 0 warnings and the full suite;
       record the green count and the delta against T001; correct the suite count in `README.md`. **Ran**:
       solution build 0 warnings and 0 errors; suite **2 293** total, **2 290** passed, 3 deliberate skips,

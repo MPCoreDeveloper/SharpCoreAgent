@@ -47,7 +47,7 @@ internal static class ConsoleLoop
 
         if (!cli.Quiet)
         {
-            await WriteErrorLineAsync(error, $"session: {path}", scope.ExitToken).ConfigureAwait(false);
+            await WriteErrorLineAsync(error, SessionMessages.SessionAt(path), scope.ExitToken).ConfigureAwait(false);
         }
 
         return ExitCodes.Success;
