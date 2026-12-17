@@ -6,10 +6,10 @@
   "report": "TestResults/sonar/coverage.cobertura.xml",
   "comment_fileFloors": "Files that predate the gate and sit below it keep a ratchet instead of a target: they may not fall below the recorded number, and the number rises when the file is worked on. Captured at the phase-8 close; raise a floor rather than adding one.",
   "fileFloorReasons": {
-    "src/SharpCoreAgent.Cli/Commands/ChatCommand.cs": "Lowered 68.0 to 67.5 when the class went from 800 to 640 lines: the reports, the slash-command dispatch, the loop edges and the banner left with their coverage, and what remains uncovered is the TUI entry point, which needs a real terminal. The next slice is to extract that entry into its own file with an injected ITerminal and cover it, which raises this floor again."
+    "src/SharpCoreAgent.Cli/Commands/ChatCommand.cs": "Raised to 75.0 when the TUI entry point moved to Tui/TuiChatSession with an injected ITerminal and a scripted terminal covered it. The 68.0 the floor held before the extraction dipped to 67.5 for one commit while covered lines moved out; this repays it and then some."
   },
   "fileFloors": {
-    "src/SharpCoreAgent.Cli/Commands/ChatCommand.cs": 67.5,
+    "src/SharpCoreAgent.Cli/Commands/ChatCommand.cs": 75.0,
     "src/SharpCoreAgent.Cli/CliHost.cs": 59.0
   },
   "comment_exclusions": "Files a unit test cannot honestly measure. ConsoleTerminal is the only type allowed to touch Console (the architecture test says so); a test would assert the console's behaviour rather than this type's. ITerminal is an interface and has no statements of its own.",

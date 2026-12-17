@@ -153,7 +153,17 @@ internal static class ChatCommand
         {
             // The screen is the banner: a status bar carries the same facts on every frame, and printing the
             // console's header first would scroll away under the alternate screen.
-            return await RunTuiAsync(cli, scope, provider, broker!, workspace!.Root, session, store, agent, path)
+            return await TuiChatSession.RunAsync(
+                cli,
+                scope,
+                provider,
+                broker!,
+                workspace!.Root,
+                new TuiSessionTarget(session, store, path),
+                agent,
+                terminal: null,
+                Console.Out,
+                Console.Error)
                 .ConfigureAwait(false);
         }
 
@@ -302,78 +312,6 @@ internal static class ChatCommand
         // code has to be able to tell: the transcript holds unfinished work rather than a finished answer.
         return paused && exit == ExitCodes.Success ? ExitCodes.Budget : exit;
     }
-
-    /// <summary>
-    /// Runs the full-screen session and returns the code the conversation ends with.
-    /// </summary>
-    /// <param name="cli">The parsed command line.</param>
-    /// <param name="scope">Supplies the process token.</param>
-    /// <param name="provider">The container the turns run in.</param>
-    /// <param name="broker">The approver the container was built with.</param>
-    /// <param name="workspaceRoot">The workspace, for the status bar.</param>
-    /// <param name="session">The conversation.</param>
-    /// <param name="store">The session store, for the final save.</param>
-    /// <param name="agent">The agent that runs the turns.</param>
-    /// <param name="path">The transcript path.</param>
-    /// <returns><see cref="ExitCodes.Success"/>, or <see cref="ExitCodes.Budget"/> when the session was left paused.</returns>
-    private static async Task<int> RunTuiAsync(
-        CliOptions cli,
-        CancellationScope scope,
-        IServiceProvider provider,
-        TuiApprovalBroker broker,
-        string workspaceRoot,
-        AgentSession session,
-        ISessionStore store,
-        CodingAgent agent,
-        string path)
-    {
-        var theme = ThemeCatalog.Resolve(cli.ThemeId);
-        var terminal = new ConsoleTerminal();
-        var keys = TuiKeyMapFile.Load(cli.KeyMapPath, Console.Error);
-        var transcript = new TranscriptBuilder();
-        var observer = new TuiObserver(transcript);
-        AgentReport? lastReport = null;
-        var runner = new TuiAgentTurnRunner(
-            (prompt, observer2, token) => new ValueTask<AgentReport>(ConsoleLoop.RunTurnAsync(provider, cli, agent, session, prompt, observer2, scope, Console.Out)),
-            report => lastReport = report);
-        var actions = new TuiSessionActions(
-            session,
-            cli,
-            path,
-            transcript,
-            () => lastReport,
-            checkpoints: provider.GetService<ITurnCheckpointJournal>(),
-            reviewer: new TuiReviewer(
-                session,
-                AgentRoles.For(cli, AgentRole.Reviewer),
-                (prompt, obs, token) => new ValueTask<AgentReport>(ConsoleLoop.RunTurnAsync(provider, cli, agent, session, prompt, obs, scope, Console.Out))));
-        var loop = new TuiChatLoop(observer, runner, registry: null, commands: actions);
-        var status = TuiChatCommand.Status(workspaceRoot, session.ActiveModel, session.Mode, session.Approval);
-        var shell = new TuiShell(loop, theme, status, keys);
-
-        // Attaching is what turns the broker from "deny everything" into "ask the developer"; detaching in the
-        // finally is what stops a late question from being drawn after the terminal has been restored.
-        broker.Attach(shell.AskApprovalAsync);
-        try
-        {
-            observer.Transcript.AddNotice(
-                NoticeKind.Info,
-                "Ctrl+K commands · Tab mode · Enter send · Ctrl+C stop · Ctrl+D leave");
-
-            await TuiChatCommand.RunAsync(terminal, observer, shell, scope.ExitToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            broker.Detach();
-        }
-
-        // A paused session is not a clean end: the transcript holds unfinished work, and a script that checks
-        // the exit code has to be able to tell (the console loop makes the same distinction).
-        var exit = await ConsoleLoop.FinishAsync(cli, scope, session, store, path, Console.Error).ConfigureAwait(false);
-        return loop.PausedForBudget && exit == ExitCodes.Success ? ExitCodes.Budget : exit;
-    }
-
-
 
     /// <summary>
     /// Opens the conversation: a new session, or the transcript named by <c>--session</c>.

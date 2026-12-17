@@ -413,7 +413,16 @@ what the architecture tests police for the rest of the program.
       class's own coverage fell from 70,8 % to 67,8 % because covered code left with the banner, and the
       floor in `eng/coverage-baseline.json` went from 68,0 to 67,5 with a reason beside it. What is still
       uncovered there is `RunTuiAsync`, and the fix is a tenth pass that extracts it with an injected
-      `ITerminal` (the test double already exists) instead of lowering a number twice.
+      `ITerminal` (the test double already exists) instead of lowering a number twice. **Tenth pass, and the
+      floor repaid**: that is exactly what happened. `Tui/TuiChatSession` now owns the full-screen entry with
+      the terminal as a parameter (`ITerminal?`, the real console when null) and the three things that travel
+      together — conversation, store, path — folded into `TuiSessionTarget`, which keeps the signature at ten
+      parameters instead of twelve. `ChatCommand` is **568 lines**; its coverage went **67,8 % → 75,2 %** by
+      removal, and the floor in `eng/coverage-baseline.json` is now **75,0**, with a reason beside it saying the
+      earlier dip was temporary. Two cases in `TuiChatSessionTests` drive a scripted screen: `Ctrl+D` at once
+      (asserting the alternate screen is entered *and* left, which is the restore that matters), and `/files`
+      before any turn, which reaches the last-report accessor the panel uses. `TuiChatSession` is at 90,9 %;
+      the remaining lines are the two turn lambdas, which need a live agent.
 - [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
       fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
       same script drives the TUI and produces the same transcript items. **Still deferred**: the transcript
