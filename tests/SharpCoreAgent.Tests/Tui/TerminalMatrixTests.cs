@@ -158,6 +158,12 @@ public sealed class TerminalMatrixTests
         // the assertion is a ceiling that still holds on a loaded CI box, because a measurement that fails on a
         // busy machine teaches nothing. The number is recorded in T055.
         Assert.True(perFrameMs < 100, $"{perFrameMs:F2} ms per frame at 200x50");
+
+        // The keystroke-echo budget is not a separate measurement: the loop waits at most one Idle poll before
+        // it looks for work and then paints one frame, so the bound is the sum of the two. Asserting the sum is
+        // what turns the 30 ms target into something a change can break.
+        var echoBoundMs = TuiChatCommand.Idle.TotalMilliseconds + perFrameMs;
+        Assert.True(echoBoundMs < 30, $"{echoBoundMs:F2} ms bound on keystroke echo");
     }
 
     private static void AssertFrameFits(Screen screen)
