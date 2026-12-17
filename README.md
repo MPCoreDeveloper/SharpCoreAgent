@@ -54,6 +54,33 @@ OpenAI-compatible endpoint is reachable through configuration — no rebuild, no
   agent with its own context and hands back only the answer, while the child's edits and commands are
   still reported as this turn's effects and still wait on `dotnet_verify`.
 
+## Cline parity (in progress)
+
+Cline is winding down, and this repository is carrying its look, its feel and its capability set into modern
+C# rather than porting the TypeScript stack. The program — a full-screen terminal UI, the webview layout, a
+desktop shell and the capability rounds (rules, skills, approvals, history, teams, schedules) — is planned as
+rounds P0–P8 in [`specs/061-cline-parity`](specs/061-cline-parity/plan.md).
+
+**What is in the tree today** (P0, phases 1–5):
+
+| Area | Source | What it does |
+|---|---|---|
+| Presenter | `src/SharpCoreAgent.Application/Transcript/` | folds `AgentEvent` into immutable blocks (answer, thinking, tool, approval, notice, summary), buffers deltas so a stream is linear, measures tool durations through `TimeProvider` |
+| Screen and colour | `src/SharpCoreAgent.Cli/Tui/` | a cell buffer that emits only changed cells; text width in cells (CJK, emoji, combining); eleven Cline palettes with OKLAB-derived diff and dialog surfaces, contrast-tested; truecolor → 256 → 16 lowering |
+| Terminal | same folder | `ITerminal`/`ConsoleTerminal` (the only type that touches `Console`), a validated key map with the documented defaults, and a host that restores the alternate screen, cursor and paste mode on exit and on a crash |
+| Blocks and frame | same folder | block renderers behind a registry (one per item type, a duplicate or a missing one fails the build), a five-region layout that degrades with the window, markdown (headings, lists, quotes, tables, inline styles), a code highlighter for C#, JSON, shell, XML and diff, and a diff card with hunk line numbers and a 40+20 collapse |
+
+**What is not wired yet.** The CLI still renders with `ConsoleObserver`. The full-screen session, the
+`--no-tui`/`--plain`/`--theme`/`--keymap` flags and the composer arrive with phase 8 of the round, and the
+web and desktop surfaces are P5 and P8. Nothing above changes how `sharpcoreagent` behaves today; it is the
+foundation the next phases build on.
+
+The requirements, the architecture, the visual system and the task list are in
+[`spec.md`](specs/061-cline-parity/spec.md), [`plan.md`](specs/061-cline-parity/plan.md) and
+[`tasks.md`](specs/061-cline-parity/tasks.md). The SOLID and C#-convention rules that bind every new file are
+in [`plan.md` §3](specs/061-cline-parity/plan.md) and [`contracts/csharp.md`](specs/061-cline-parity/contracts/csharp.md),
+and they are enforced by `tests/SharpCoreAgent.Tests/Architecture` rather than by review alone.
+
 ## Requirements
 
 - .NET SDK **11.0.100** or later preview (`global.json` pins the RC build; install that one or a
@@ -1034,14 +1061,16 @@ SC-002 asks for. It needs a built index and will not run without one; the number
 | Project | Responsibility |
 |---|---|
 | `SharpCoreAgent.Domain` | conversation, tool contract, model descriptors, events, reports, index ports. BCL only. |
-| `SharpCoreAgent.Application` | the agent loop, prompt policy, budgets, the in-memory session aggregate |
+| `SharpCoreAgent.Application` | the agent loop, prompt policy, budgets, the in-memory session aggregate, and the UI-agnostic `Transcript` presenter |
 | `SharpCoreAgent.Infrastructure` | OpenAI-compatible transport, the provider adapters, workspace tools, JSON session store |
 | `SharpCoreAgent.Indexing` | SharpCoreDB-backed code-evidence index: schema, extraction, embeddings, ranking |
 | `SharpCoreAgent.DependencyInjection` | composition root: which adapter satisfies which port |
-| `SharpCoreAgent.Cli` | argument parsing, console rendering, approvals, exit codes |
+| `SharpCoreAgent.Cli` | argument parsing, console rendering, approvals, exit codes, and the `Tui` primitives the parity rounds build on |
 
 Layering is enforced by project references: `Domain` → BCL only; `Application` → `Domain`;
 `Infrastructure` → `Domain` + `Application`; `DependencyInjection` → all; `Cli` → `DependencyInjection`.
+The presenter lives in `Application` and the terminal primitives in `Cli/Tui`; neither is wired into the loop
+yet — [`specs/061-cline-parity`](specs/061-cline-parity/plan.md), phase 8 does that.
 
 ## Sessions
 
@@ -1126,6 +1155,14 @@ the second duplicates settings that would drift.
 
 ## Project status
 
+- `specs/061-cline-parity` — **in progress**. Phase 0's first five slices have landed: the `Transcript`
+  presenter, the `Tui` primitives (cell-diff screen, eleven contrast-tested Cline palettes, width and colour
+  lowering, terminal/key/host), block renderers with a registry, layout and the frame renderer, markdown with
+  a code highlighter, and a diff card. The suite is **2,091 tests** (2,090 passing, 1 pre-existing skip) at
+  **zero compiler warnings**, and architecture plus C#-convention tests enforce the round's rules. The
+  composer, the dialogs and the loop wiring — the moment the full-screen session becomes what
+  `sharpcoreagent` actually shows — are the next phases; until then the CLI keeps its `ConsoleObserver`
+  renderer.
 - `specs/001-coding-agent-core` — the agent loop, providers, tools, sessions and CLI are implemented
   and covered by the test suite (no compiler warnings and no open Sonar findings).
 - `specs/002-code-evidence-index` — M0–M3 are complete: the index foundations (schema, file scanner,
