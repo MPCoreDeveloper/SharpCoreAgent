@@ -1193,11 +1193,12 @@ the second duplicates settings that would drift.
   session-scoped commands (`/model`, `/roles`, `/compact`, `/budget`, `/usage`, `/cost`, `/files`, `/session`,
   `/roots`) answer from the same reports the console prints, approval is a panel rather than a prompt, and
   `--theme`/`--keymap`/`--plain`/`--no-tui` are parsed with a redirected stream or `TERM=dumb` falling back.
-  The suite is **2,247 tests** (2,245 passing, 2 deliberate skips) at **zero compiler warnings**, with the
+  The suite is **2,252 tests** (2,249 passing, 3 deliberate skips) at **zero compiler warnings**, with the
   product at **84.2% line coverage** (floor in `eng/coverage-baseline.json`, enforced by
-  `eng/coverage-check.ps1`). Still ahead: moving the console loop out of `ChatCommand` (two pieces already
-  left it), `/review` and `/undo` in the panel, and the plain-renderer parity goldens. The console renderer
-  remains the default surface.
+  `eng/coverage-check.ps1`). All seventeen commands now work in the panel, `/review` and `/undo` included —
+  the reviewer turn and the checkpoint journal moved into `TuiReviewer` and `TuiUndo` with their own tests.
+  Still ahead: moving the console loop out of `ChatCommand` (four pieces have left it), and the
+  plain-renderer parity goldens. The console renderer remains the default surface.
 - `specs/001-coding-agent-core` — the agent loop, providers, tools, sessions and CLI are implemented
   and covered by the test suite (no compiler warnings and no open Sonar findings).
 - `specs/002-code-evidence-index` — M0–M3 are complete: the index foundations (schema, file scanner,

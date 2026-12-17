@@ -32,6 +32,8 @@ internal sealed class TuiSessionActions : ITuiActions
     private readonly string _path;
     private readonly TranscriptBuilder _transcript;
     private readonly Func<AgentReport?>? _lastReport;
+    private readonly ITurnCheckpointJournal? _checkpoints;
+    private readonly TuiReviewer? _reviewer;
 
     /// <summary>
     /// Creates the port.
@@ -41,12 +43,16 @@ internal sealed class TuiSessionActions : ITuiActions
     /// <param name="path">The transcript path, for <c>/session</c>.</param>
     /// <param name="transcript">Where the answers are written.</param>
     /// <param name="lastReport">The last turn's report, for <c>/files</c>; null before the first turn.</param>
+    /// <param name="checkpoints">The checkpoint journal, for <c>/undo</c>; null leaves the command in the console.</param>
+    /// <param name="reviewer">The reviewer, for <c>/review</c>; null leaves the command in the console.</param>
     public TuiSessionActions(
         AgentSession session,
         CliOptions cli,
         string path,
         TranscriptBuilder transcript,
-        Func<AgentReport?>? lastReport = null)
+        Func<AgentReport?>? lastReport = null,
+        ITurnCheckpointJournal? checkpoints = null,
+        TuiReviewer? reviewer = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(cli);
@@ -58,6 +64,8 @@ internal sealed class TuiSessionActions : ITuiActions
         _path = path;
         _transcript = transcript;
         _lastReport = lastReport;
+        _checkpoints = checkpoints;
+        _reviewer = reviewer;
     }
 
     /// <inheritdoc />
@@ -99,15 +107,49 @@ internal sealed class TuiSessionActions : ITuiActions
                 }
 
                 break;
+            case TuiCommandKind.Undo when _checkpoints is not null:
+                TuiUndo.Run(_checkpoints, transcript);
+                break;
+            case TuiCommandKind.Undo:
+                NotPorted(transcript, kind);
+                break;
+            case TuiCommandKind.Review:
+                return RunReviewAsync(transcript, argument, cancellationToken);
             default:
-                transcript.AddNotice(
-                    NoticeKind.Info,
-                    $"/{kind.ToString().ToLowerInvariant()} still runs in the console surface: it needs the agent's own turn (/review) or the checkpoint journal (/undo)");
+                NotPorted(transcript, kind);
                 break;
         }
 
         return ValueTask.CompletedTask;
     }
+
+    private async ValueTask RunReviewAsync(
+        TranscriptBuilder transcript,
+        string focus,
+        CancellationToken cancellationToken)
+    {
+        if (_reviewer is null)
+        {
+            NotPorted(transcript, TuiCommandKind.Review);
+            return;
+        }
+
+        transcript.AddNotice(NoticeKind.Info, $"review: {_reviewer.Model.QualifiedName} (read-only, in this transcript)");
+        try
+        {
+            var report = await _reviewer.RunAsync(focus, transcript, cancellationToken).ConfigureAwait(false);
+            transcript.AddNotice(NoticeKind.Info, $"review finished: {report.Outcome}");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            transcript.AddNotice(NoticeKind.Info, "review cancelled; the session is unchanged");
+        }
+    }
+
+    private static void NotPorted(TranscriptBuilder transcript, TuiCommandKind kind) =>
+        transcript.AddNotice(
+            NoticeKind.Info,
+            $"/{kind.ToString().ToLowerInvariant()} still runs in the console surface: it needs the agent's own turn (/review) or the checkpoint journal (/undo)");
 
     private void RunModel(TranscriptBuilder transcript, string argument)
     {

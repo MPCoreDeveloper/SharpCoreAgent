@@ -614,7 +614,17 @@ internal static class ChatCommand
         var runner = new TuiAgentTurnRunner(
             (prompt, observer2, token) => new ValueTask<AgentReport>(RunTurnAsync(provider, cli, agent, session, prompt, observer2, scope)),
             report => lastReport = report);
-        var actions = new TuiSessionActions(session, cli, path, transcript, () => lastReport);
+        var actions = new TuiSessionActions(
+            session,
+            cli,
+            path,
+            transcript,
+            () => lastReport,
+            checkpoints: provider.GetService<ITurnCheckpointJournal>(),
+            reviewer: new TuiReviewer(
+                session,
+                AgentRoles.For(cli, AgentRole.Reviewer),
+                (prompt, obs, token) => new ValueTask<AgentReport>(RunTurnAsync(provider, cli, agent, session, prompt, obs, scope))));
         var loop = new TuiChatLoop(observer, runner, registry: null, commands: actions);
         var status = TuiChatCommand.Status(workspaceRoot, session.ActiveModel, session.Mode, session.Approval);
         var shell = new TuiShell(loop, theme, status, keys);

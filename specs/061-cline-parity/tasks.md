@@ -318,7 +318,12 @@ what the architecture tests police for the rest of the program.
       turn's report), `/session` and `/roots` — and `/help`, `/mode`, `/approval`, `/continue` and `/exit`
       were already the loop's. Only `/review` and `/undo` still say they run in the console, because they
       need the agent's reviewer turn and the checkpoint journal rather than the session. Every name is also
-      asserted to exist in `HelpText.ChatCommands`, so the two surfaces cannot drift.
+      asserted to exist in `HelpText.ChatCommands`, so the two surfaces cannot drift. **Third pass: all
+      twelve.** `TuiReviewer` runs one read-only turn on `--reviewer`'s model and restores approval and model
+      whatever happens (a cancelled review leaves the session untouched), and `TuiUndo` restores the last
+      checkpoint and names what moved, what was left alone and why the checkpoint is kept. Both are injected
+      into `TuiSessionActions` by `ChatCommand` from the journal and the role models, and both fall back to
+      the console notice when they are absent.
 - [x] **T048** [US1] `Cli/Tui/TuiObserver.cs`: maps `AgentEvent` into the builder and marks regions
       dirty; never blocks the HTTP stream longer than one frame; ignores an unknown future event. **As
       built**: forwards to `TranscriptBuilder` (the shared fold) and tracks the version the last frame drew,
