@@ -141,7 +141,7 @@ internal static class ChatCommand
         {
             if (cli.CommandExplicit)
             {
-                await WriteErrorLineAsync(WorkspaceLine(session, theme), scope.ExitToken).ConfigureAwait(false);
+                await ConsoleLoop.WriteErrorLineAsync(Console.Error, WorkspaceLine(session, theme), scope.ExitToken).ConfigureAwait(false);
             }
             else
             {
@@ -244,16 +244,16 @@ internal static class ChatCommand
         // what a turn may do, then one dim line with the ways out. Width is capped so a deep checkout path does not
         // push the borders off the screen, and the border is the only painted part, so the padding stays aligned.
         var width = Math.Clamp(rows.Max(row => Render(row.Label, row.Value, int.MaxValue).Length), 40, 74);
-        await WriteErrorLineAsync(theme.Accent("╭" + new string('─', width + 2) + "╮"), cancellationToken).ConfigureAwait(false);
+        await ConsoleLoop.WriteErrorLineAsync(Console.Error, theme.Accent("╭" + new string('─', width + 2) + "╮"), cancellationToken).ConfigureAwait(false);
         foreach (var (label, value) in rows)
         {
-            await WriteErrorLineAsync(
+            await ConsoleLoop.WriteErrorLineAsync(Console.Error, 
                 $"{theme.Accent("│")} {Render(label, value, width).PadRight(width)} {theme.Accent("│")}",
                 cancellationToken).ConfigureAwait(false);
         }
 
-        await WriteErrorLineAsync(theme.Accent("╰" + new string('─', width + 2) + "╯"), cancellationToken).ConfigureAwait(false);
-        await WriteErrorLineAsync(
+        await ConsoleLoop.WriteErrorLineAsync(Console.Error, theme.Accent("╰" + new string('─', width + 2) + "╯"), cancellationToken).ConfigureAwait(false);
+        await ConsoleLoop.WriteErrorLineAsync(Console.Error, 
             theme.Dim("/help commands · /budget raise the session budget · Ctrl+C cancels a turn · /exit leaves"),
             cancellationToken).ConfigureAwait(false);
     }
@@ -343,7 +343,7 @@ internal static class ChatCommand
         var checkpoints = provider.GetRequiredService<ITurnCheckpointJournal>();
         while (true)
         {
-            var line = await ReadLineAsync(session, scope, theme, paused).ConfigureAwait(false);
+            var line = await ConsoleLoop.ReadLineAsync(session, scope, theme, paused, Console.In, Console.Error).ConfigureAwait(false);
 
             // null is end of input (Ctrl+Z on Windows, Ctrl+D elsewhere) or Ctrl+C at the prompt,
             // which means "leave": there is no turn to abandon.
@@ -361,7 +361,7 @@ internal static class ChatCommand
                     continue;
                 }
 
-                line = ContinuePrompt;
+                line = ConsoleLoop.ContinuePrompt;
             }
 
             // `/review` is the one command that runs a turn, so it is handled here rather than in
@@ -403,11 +403,11 @@ internal static class ChatCommand
 
             // `/continue` is the same door as the empty line: it is the command a developer reaches for after reading
             // the warning, and it works whether the last request stopped for budget or simply finished its answer.
-            var prompt = line[0] == '/' ? ContinuePrompt : line;
+            var prompt = line[0] == '/' ? ConsoleLoop.ContinuePrompt : line;
             paused = false;
             while (true)
             {
-                last = await RunTurnAsync(provider, cli, agent, session, prompt, observer, scope).ConfigureAwait(false);
+                last = await ConsoleLoop.RunTurnAsync(provider, cli, agent, session, prompt, observer, scope, Console.Out).ConfigureAwait(false);
 
                 if (cli.SaveSession
                     && !await CliHost.TrySaveSessionAsync(store, session, path, Console.Error).ConfigureAwait(false))
@@ -417,20 +417,20 @@ internal static class ChatCommand
 
                 if (!ChatBudgetPolicy.IsSessionBudgetSpent(last))
                 {
-                    warned = await WarnWhenCloseAsync(session, cli, theme, scope, warned).ConfigureAwait(false);
+                    warned = await ConsoleLoop.WarnWhenCloseAsync(session, cli, theme, scope, warned, Console.Error).ConfigureAwait(false);
                     if (last.Outcome == AgentOutcome.BudgetExhausted)
                     {
-                        await ExplainOtherBudgetAsync(last, theme, scope).ConfigureAwait(false);
+                        await ConsoleLoop.ExplainOtherBudgetAsync(last, theme, scope, Console.Error).ConfigureAwait(false);
                     }
 
                     break;
                 }
 
-                switch (await TryContinueAfterBudgetAsync(session, cli, theme, scope).ConfigureAwait(false))
+                switch (await ConsoleLoop.TryContinueAfterBudgetAsync(session, cli, theme, scope, Console.In, Console.Error).ConfigureAwait(false))
                 {
                     case BudgetAnswer.Resumed:
                         warned = false;
-                        prompt = ContinuePrompt;
+                        prompt = ConsoleLoop.ContinuePrompt;
                         continue;
 
                     case BudgetAnswer.Paused:
@@ -447,139 +447,11 @@ internal static class ChatCommand
             }
         }
 
-        var exit = await FinishAsync(cli, scope, session, store, path).ConfigureAwait(false);
+        var exit = await ConsoleLoop.FinishAsync(cli, scope, session, store, path, Console.Error).ConfigureAwait(false);
 
         // Leaving with a request still paused is not a clean end of the conversation, and a script that checks the exit
         // code has to be able to tell: the transcript holds unfinished work rather than a finished answer.
         return paused && exit == ExitCodes.Success ? ExitCodes.Budget : exit;
-    }
-
-    /// <summary>
-    /// Saves the transcript the loop produced and returns the code the conversation ends with.
-    /// </summary>
-    /// <param name="cli">The parsed command line.</param>
-    /// <param name="scope">Supplies the token the final writes run on.</param>
-    /// <param name="session">The conversation to persist.</param>
-    /// <param name="store">The session store.</param>
-    /// <param name="path">The transcript path, already absolute.</param>
-    /// <returns><see cref="ExitCodes.SessionIo"/> when the transcript could not be written.</returns>
-    private static async Task<int> FinishAsync(
-        CliOptions cli,
-        CancellationScope scope,
-        AgentSession session,
-        ISessionStore store,
-        string path)
-    {
-        if (!cli.SaveSession)
-        {
-            return ExitCodes.Success;
-        }
-
-        if (!await CliHost.TrySaveSessionAsync(store, session, path, Console.Error).ConfigureAwait(false))
-        {
-            return ExitCodes.SessionIo;
-        }
-
-        if (!cli.Quiet)
-        {
-            await WriteErrorLineAsync($"session: {path}", scope.ExitToken).ConfigureAwait(false);
-        }
-
-        return ExitCodes.Success;
-    }
-
-    /// <summary>
-    /// Paints the prompt and reads one line.
-    /// </summary>
-    /// <param name="session">The conversation, for the model name in the prompt.</param>
-    /// <param name="scope">Cancelled by Ctrl+C, which ends the conversation.</param>
-    /// <param name="theme">The palette for the prompt.</param>
-    /// <param name="paused">Whether the last request stopped for budget and is waiting to be carried on.</param>
-    /// <returns>The trimmed line, or <see langword="null"/> when the developer left.</returns>
-    /// <remarks>
-    /// The paused marker is what makes the stop visible at the cursor rather than three screenfuls up: a developer who
-    /// scrolled past the refusal would otherwise read the ordinary prompt as "that request finished".
-    /// </remarks>
-    private static async Task<string?> ReadLineAsync(
-        AgentSession session,
-        CancellationScope scope,
-        AnsiTheme theme,
-        bool paused)
-    {
-        await WriteErrorAsync(
-            string.Concat(
-                theme.Dim(session.ActiveModel.Id),
-                theme.Dim(" · "),
-                theme.Dim(ConsoleCommands.Name(session.Mode)),
-                paused ? theme.Warning(" · paused") : string.Empty,
-                theme.Accent(" ❯ ")),
-            scope.ExitToken).ConfigureAwait(false);
-        await Console.Error.FlushAsync(scope.ExitToken).ConfigureAwait(false);
-
-        try
-        {
-            return (await Console.In.ReadLineAsync(scope.ExitToken).ConfigureAwait(false))?.Trim();
-        }
-        catch (OperationCanceledException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Writes one line to standard error, on the conversation's token.
-    /// </summary>
-    /// <param name="text">The line to write.</param>
-    /// <param name="cancellationToken">Cancelled when the developer leaves.</param>
-    /// <returns>The pending write.</returns>
-    private static Task WriteErrorLineAsync(string text, CancellationToken cancellationToken) =>
-        Console.Error.WriteLineAsync(text.AsMemory(), cancellationToken);
-
-    /// <summary>
-    /// Writes a prompt to standard error, on the conversation's token.
-    /// </summary>
-    /// <param name="text">The prompt, without its trailing space.</param>
-    /// <param name="cancellationToken">Cancelled when the developer leaves.</param>
-    /// <returns>The pending write.</returns>
-    private static Task WriteErrorAsync(string text, CancellationToken cancellationToken) =>
-        Console.Error.WriteAsync(text.AsMemory(), cancellationToken);
-
-    /// <summary>
-    /// Runs one turn inside the cancellation scope's turn split.
-    /// </summary>
-    /// <param name="provider">The container the turn runs in.</param>
-    /// <param name="cli">The parsed command line, for the index budget.</param>
-    /// <param name="agent">The agent that runs the turn.</param>
-    /// <param name="session">The conversation to append to.</param>
-    /// <param name="prompt">What the developer typed.</param>
-    /// <param name="observer">Where the turn's events go.</param>
-    /// <param name="scope">Supplies the turn's token and restores the exit split afterwards.</param>
-    /// <returns>The turn's report.</returns>
-    /// <remarks>
-    /// The refresh runs here rather than once at startup because a turn can change the workspace: a file written by
-    /// <c>write_file</c> in one turn is stale evidence in the next, and this is the seam that notices. It is silent while
-    /// nothing changed, so a steady session pays one metadata read per turn and prints nothing.
-    /// </remarks>
-    private static async Task<AgentReport> RunTurnAsync(
-        IServiceProvider provider,
-        CliOptions cli,
-        CodingAgent agent,
-        AgentSession session,
-        string prompt,
-        IAgentObserver observer,
-        CancellationScope scope)
-    {
-        var turn = scope.BeginTurn();
-        try
-        {
-            await IndexCommand.RefreshAsync(provider, cli, cli.Quiet, Console.Out, turn).ConfigureAwait(false);
-
-            return await agent.RunTurnAsync(session, prompt, observer, turn).ConfigureAwait(false);
-        }
-        finally
-        {
-            scope.EndTurn();
-        }
     }
 
     /// <summary>
@@ -613,7 +485,7 @@ internal static class ChatCommand
         var observer = new TuiObserver(transcript);
         AgentReport? lastReport = null;
         var runner = new TuiAgentTurnRunner(
-            (prompt, observer2, token) => new ValueTask<AgentReport>(RunTurnAsync(provider, cli, agent, session, prompt, observer2, scope)),
+            (prompt, observer2, token) => new ValueTask<AgentReport>(ConsoleLoop.RunTurnAsync(provider, cli, agent, session, prompt, observer2, scope, Console.Out)),
             report => lastReport = report);
         var actions = new TuiSessionActions(
             session,
@@ -625,7 +497,7 @@ internal static class ChatCommand
             reviewer: new TuiReviewer(
                 session,
                 AgentRoles.For(cli, AgentRole.Reviewer),
-                (prompt, obs, token) => new ValueTask<AgentReport>(RunTurnAsync(provider, cli, agent, session, prompt, obs, scope))));
+                (prompt, obs, token) => new ValueTask<AgentReport>(ConsoleLoop.RunTurnAsync(provider, cli, agent, session, prompt, obs, scope, Console.Out))));
         var loop = new TuiChatLoop(observer, runner, registry: null, commands: actions);
         var status = TuiChatCommand.Status(workspaceRoot, session.ActiveModel, session.Mode, session.Approval);
         var shell = new TuiShell(loop, theme, status, keys);
@@ -648,7 +520,7 @@ internal static class ChatCommand
 
         // A paused session is not a clean end: the transcript holds unfinished work, and a script that checks
         // the exit code has to be able to tell (the console loop makes the same distinction).
-        var exit = await FinishAsync(cli, scope, session, store, path).ConfigureAwait(false);
+        var exit = await ConsoleLoop.FinishAsync(cli, scope, session, store, path, Console.Error).ConfigureAwait(false);
         return loop.PausedForBudget && exit == ExitCodes.Success ? ExitCodes.Budget : exit;
     }
 
@@ -689,7 +561,7 @@ internal static class ChatCommand
         var approval = session.Approval;
         var active = session.ActiveModel;
 
-        await WriteErrorLineAsync(
+        await ConsoleLoop.WriteErrorLineAsync(Console.Error, 
             $"{theme.Dim("review:")} {theme.Strong(model.QualifiedName)} {theme.Dim("(read-only, in this transcript)")}",
             scope.ExitToken).ConfigureAwait(false);
 
@@ -701,7 +573,7 @@ internal static class ChatCommand
                 session.SwitchModel(reviewer);
             }
 
-            return await RunTurnAsync(provider, cli, agent, session, ReviewPrompt(focus), observer, scope)
+            return await ConsoleLoop.RunTurnAsync(provider, cli, agent, session, ReviewPrompt(focus), observer, scope, Console.Out)
                 .ConfigureAwait(false);
         }
         finally
@@ -1130,9 +1002,6 @@ internal static class ChatCommand
         }
     }
 
-    /// <summary>The message sent after a continued budget, so the interrupted request carries on.</summary>
-    private const string ContinuePrompt = "Continue from where you stopped.";
-
     /// <summary>The column every banner label is padded to, so each value starts in the same place.</summary>
     private const int LabelWidth = 9;
 
@@ -1146,139 +1015,7 @@ internal static class ChatCommand
     private const int BannerPathLength = 46;
 
 
-    /// <summary>
-    /// Warns once when the session is close to spending its budget.
-    /// </summary>
-    /// <param name="session">The conversation, for its spend and ceiling.</param>
-    /// <param name="cli">The command line, for the ceiling a session without one falls back to.</param>
-    /// <param name="theme">The palette the warning is rendered with.</param>
-    /// <param name="scope">Supplies the token the line is written on.</param>
-    /// <param name="warned">Whether a warning has already been printed since the last raise.</param>
-    /// <returns>Whether a warning has now been printed.</returns>
-    /// <remarks>
-    /// A budget a developer cannot see is a budget that surprises them, which is exactly how "the session stopped for
-    /// no reason" happens. One line at four fifths, with the command that raises it, is the cheapest fix.
-    /// </remarks>
-    private static async Task<bool> WarnWhenCloseAsync(
-        AgentSession session,
-        CliOptions cli,
-        AnsiTheme theme,
-        CancellationScope scope,
-        bool warned)
-    {
-        var ceiling = session.MaxTotalTokens ?? cli.MaxTotalTokens;
-        if (!ChatBudgetPolicy.ShouldWarn(session.TokensSpent, session.MaxTotalTokens, cli.MaxTotalTokens, warned, cli.Quiet))
-        {
-            return warned;
-        }
-
-        // Past the ceiling the warning would read as a rounding note, and the honest message is that the next request
-        // will be refused — the answer in hand is still worth printing, which is why the turn was allowed to finish.
-        var message = ChatBudgetPolicy.Warn(session.TokensSpent, ceiling, cli.MaxTotalTokens);
-
-        await WriteErrorLineAsync(theme.Warning(message), scope.ExitToken).ConfigureAwait(false);
-
-        return true;
-    }
-
-    /// <summary>
-    /// Says which budget ended a turn that more tokens cannot rescue.
-    /// </summary>
-    /// <param name="report">The turn's report.</param>
-    /// <param name="theme">The palette the line is rendered with.</param>
-    /// <param name="scope">Supplies the token the line is written on.</param>
-    /// <returns>The pending write.</returns>
-    private static Task ExplainOtherBudgetAsync(AgentReport report, AnsiTheme theme, CancellationScope scope) =>
-        WriteErrorLineAsync(
-            theme.Dim(string.Create(
-                CultureInfo.InvariantCulture,
-                $"/budget does not apply here: {report.Detail} Try a smaller request, or /mode plan to split it up.")),
-            scope.ExitToken);
-
-    /// <summary>
-    /// Offers more budget when a session spent the one it had.
-    /// </summary>
-    /// <param name="session">The conversation, whose ceiling is raised on a yes.</param>
-    /// <param name="cli">The command line, for the amount to add.</param>
-    /// <param name="theme">The palette the question is rendered with.</param>
-    /// <param name="scope">Supplies the token the question is written on.</param>
-    /// <returns>Whether to replay the request, keep the session open with it paused, or leave.</returns>
-    /// <remarks>
-    /// Enter answers yes: a developer whose request was interrupted mid-work meant to finish it, and the guard exists
-    /// to stop a runaway spend rather than to make them retype. A no no longer ends the conversation — it pauses the
-    /// request, because the same developer may simply want to raise the ceiling on their own terms with <c>/budget</c>,
-    /// and an exit takes that decision away. A loop nobody can answer still leaves with the budget code, so a script
-    /// reads the same thing it always did.
-    /// </remarks>
-    private static async Task<BudgetAnswer> TryContinueAfterBudgetAsync(
-        AgentSession session,
-        CliOptions cli,
-        AnsiTheme theme,
-        CancellationScope scope)
-    {
-        var step = Math.Max(cli.MaxTotalTokens, ChatBudgetPolicy.MinimumCeiling);
-
-        if (!Terminal.Interactive())
-        {
-            await WriteErrorLineAsync(
-                theme.Dim("raise it with --max-total-tokens, or start a new session"),
-                scope.ExitToken).ConfigureAwait(false);
-            return BudgetAnswer.Stop;
-        }
-
-        await WriteErrorAsync(
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"{theme.Warning("!")} Continue with {step:n0} more tokens? [Y/n] "),
-            scope.ExitToken).ConfigureAwait(false);
-        await Console.Error.FlushAsync(scope.ExitToken).ConfigureAwait(false);
-
-        string? answer;
-        try
-        {
-            answer = await Console.In.ReadLineAsync(scope.ExitToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return BudgetAnswer.Stop;
-        }
-
-        if (answer is null)
-        {
-            return BudgetAnswer.Stop;
-        }
-
-        var trimmed = answer.Trim();
-        if (trimmed.Length > 0 && !ChatBudgetPolicy.IsYes(trimmed))
-        {
-            // The hint names both doors: `/continue` for the same request, `/budget` for a ceiling the developer picks,
-            // and neither is an exit.
-            await WriteErrorLineAsync(
-                theme.Dim("paused: the request is the last message in the transcript — /continue carries on, /budget raises the ceiling"),
-                scope.ExitToken).ConfigureAwait(false);
-            return BudgetAnswer.Paused;
-        }
-
-        var raised = session.RaiseBudget(step, cli.MaxTotalTokens);
-        await WriteErrorLineAsync(
-            theme.Dim(string.Create(CultureInfo.InvariantCulture, $"budget: raised to {raised:n0} tokens")),
-            scope.ExitToken).ConfigureAwait(false);
-
-        return BudgetAnswer.Resumed;
-    }
-
-    /// <summary>What the loop does with a request that spent the session's budget.</summary>
-    private enum BudgetAnswer
-    {
-        /// <summary>Room was made; the same request runs again.</summary>
-        Resumed,
-
-        /// <summary>The developer said no; the request waits for <c>/continue</c> instead of ending the session.</summary>
-        Paused,
-
-        /// <summary>Nobody can answer, or the input closed; leave with <see cref="ExitCodes.Budget"/>.</summary>
-        Stop,
-    }
+    
 
 
 }

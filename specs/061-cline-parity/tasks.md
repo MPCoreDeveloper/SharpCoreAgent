@@ -390,7 +390,15 @@ what the architecture tests police for the rest of the program.
       `/config` and the banner — no report and no slash-command branch. One finding, recorded by a test rather
       than fixed inside a refactor: `/model nope` on a known provider is taken at face value
       (`DeepSeekChatModel.DescriptorFor` fabricates a descriptor for an id it does not know, so a model
-      published after this build still runs, and a typo does too).
+      published after this build still runs, and a typo does too). **Seventh pass**: the loop's terminal edges
+      and its turn helpers have left as well. `Sessions/ConsoleLoop` owns the prompt (`ReadLineAsync` over an
+      injected reader and writer), the closing save (`FinishAsync` → `ExitCodes.SessionIo`), the turn itself
+      with its index refresh, the once-only four-fifths warning, the "which budget can more tokens not rescue"
+      line, the continue offer and `BudgetAnswer`. `ChatCommand` is **1 022 lines** and is now: choose the
+      surface, build the container, banner, open/save the session, `/review`, `/undo`, `/config`, and the
+      control flow that calls the above. A test found a real gap while moving: with an already-cancelled token
+      the prompt *write* threw `TaskCanceledException` instead of the documented `null`, so the `try` now wraps
+      the prompt and the read together. 16 cases in `ConsoleLoopTests`, the file at 96 %.
 - [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
       fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
       same script drives the TUI and produces the same transcript items. **Still deferred**: the transcript
