@@ -7,6 +7,10 @@
 user story in `spec.md` (P0 is mostly **US1**, plus the theme part of **US1** and the status bar shared
 with **US5**). Paths are relative to the repository root. Each phase closes with a Release build at zero
 warnings and the full suite green, per the constitution — a phase that cannot be verified is not done.
+Since the gates are measured rather than assumed (`plan.md` §9.1), a close also records the two coverage
+numbers — new code ≥ 90% (SonarCloud), the product's own line coverage never lower than the previous close —
+and the security rating (A, 0 vulnerabilities, 0 unreviewed hotspots). Mutation testing is deferred with
+evidence in `plan.md` §9.1 and **T038a**; it becomes a gate again when the tool can scope a run here.
 A letter suffix (`T004a`) is a task added after this file was first written; it runs in the section it
 sits in, not by its number.
 
@@ -235,8 +239,22 @@ what the architecture tests police for the rest of the program.
       7-row bound and the paste marker. **As built**: 13 editing cases plus `ComposerLayoutAndHistoryTests`
       (7): wrapping, scrolling to the caret, the 7-row ceiling, an 800-step seeded key sequence asserting the
       invariants, history navigation/dedupe/draft, newest-first search, and blank-input rejection.
-- [x] **T039** Phase close: Release build **0 warnings** (whole solution, `-m:1`); full suite **2,111 total,
-      2,110 succeeded, 1 skipped (pre-existing latency harness), 0 failed**.
+- [x] **T039** Phase close: Release build **0 warnings** (whole solution, `-m:1`); full suite **2,115 total,
+      2,114 succeeded, 1 skipped (pre-existing latency harness), 0 failed**; product line coverage **83.9%**
+      (24,597/29,334, all assemblies 80.4%), `Composer.cs` **98.0%** / `ComposerHistory.cs` 95.3% /
+      `NullCompleter` 100% after the edge-case tests.
+- [x] **T038a** Mutation testing: attempted with Stryker.NET 5.2.0 and 4.16.0, **deferred with evidence**
+      (`plan.md` §9.1). 5.2.0 ignores both the config `mutate` list and `-m`/`--since` — every run creates
+      8,475 mutants for the whole CLI project (upstream `stryker-net#3814`), which is tens of hours because
+      the MTP runner cannot yet narrow kills per test (`#3117`). 4.16.0 aborts with "Initial testrun has more
+      than 50% failing tests" on the MTP results (`#3753`, `#3920`). Revisit when either lands.
+- [x] **T038b** The attempt's real finding, fixed: under a mutation host (and any `dotnet`-launched host) the
+      snippet names the .NET host plus the assembly, so `args` is `[dll, mcp, serve]` rather than
+      `[mcp, serve]`. Three `Cli/McpConfigCommandTests` cases asserted the whole list and failed; they now
+      assert the tail is `mcp serve` and, when the command is `dotnet`, that the first argument is an
+      existing `.dll` — the same shape the fourth case already handled. Verified by running the suite from a
+      different working directory (`dotnet <tests>.dll` from `%TEMP%`), which reproduced the failure before
+      the fix and passes after it.
 - [ ] **T039** Phase close: Release build 0 warnings, full suite green.
 
 ## Phase 7 — Dialogs

@@ -31,7 +31,7 @@ public sealed class McpConfigCommandTests
         // No "type": the portable format infers stdio from `command`, and Claude Code does not need it.
         Assert.False(entry.TryGetProperty("type", out _));
         Assert.True(File.Exists(entry.GetProperty("command").GetString()));
-        Assert.Equal("mcp|serve", Arguments(entry));
+        AssertServesMcp(entry);
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class McpConfigCommandTests
         // an entry that omits the type is the reason an IDE shows a server that never starts.
         Assert.Equal("stdio", entry.GetProperty("type").GetString());
         Assert.True(File.Exists(entry.GetProperty("command").GetString()));
-        Assert.Equal("mcp|serve", Arguments(entry));
+        AssertServesMcp(entry);
         Assert.False(document.RootElement.TryGetProperty("mcpServers", out _));
 
         Assert.Contains(Path.Combine(directory.Path, ".mcp.json"), note, StringComparison.Ordinal);
@@ -94,7 +94,18 @@ public sealed class McpConfigCommandTests
         Assert.True(Path.IsPathRooted(command));
         Assert.True(File.Exists(command));
         Assert.DoesNotContain(@"\\", lines[1], StringComparison.Ordinal);
-        Assert.Equal("args = ['mcp', 'serve']", lines[2]);
+
+        // The verb is the tail of the list for the same reason as the JSON shapes: under the .NET host the
+        // assembly comes first, and the entry still has to end in `mcp serve`.
+        var arguments = lines[2]["args = [".Length..].TrimEnd(']').Split("', '");
+        arguments[0] = arguments[0].Trim('\'');
+        arguments[^1] = arguments[^1].Trim('\'');
+        Assert.Equal(["mcp", "serve"], arguments[^2..]);
+
+        if (arguments[0].EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+        {
+            Assert.True(File.Exists(arguments[0]));
+        }
     }
 
     [Fact]
@@ -189,6 +200,31 @@ public sealed class McpConfigCommandTests
             TestContext.Current.CancellationToken);
 
         return (exit, Encoding.UTF8.GetString(stdout.ToArray()), diagnostics.ToString());
+    }
+
+    /// <summary>
+    /// Asserts the entry runs `mcp serve`, whether the snippet names the apphost or the .NET host.
+    /// </summary>
+    /// <remarks>
+    /// Under a test host — and under a mutation host — the executable is `dotnet`, and then the assembly to
+    /// load comes first: `dotnet | sharpcoreagent.dll | mcp | serve`. Asserting the whole argument list equals
+    /// `mcp serve` makes the test about the harness rather than the snippet, which is how three cases failed
+    /// the moment the suite ran anywhere but a normal apphost.
+    /// </remarks>
+    private static void AssertServesMcp(JsonElement entry)
+    {
+        var arguments = Arguments(entry).Split('|');
+        Assert.Equal(["mcp", "serve"], arguments[^2..]);
+
+        var command = entry.GetProperty("command").GetString()!;
+        Assert.True(Path.IsPathRooted(command));
+        Assert.True(File.Exists(command));
+
+        if (string.Equals(Path.GetFileNameWithoutExtension(command), "dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            Assert.EndsWith(".dll", arguments[0], StringComparison.OrdinalIgnoreCase);
+            Assert.True(File.Exists(arguments[0]));
+        }
     }
 
     private static string Arguments(JsonElement entry) =>

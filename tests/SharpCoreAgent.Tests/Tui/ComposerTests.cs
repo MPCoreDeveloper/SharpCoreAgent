@@ -192,6 +192,65 @@ public sealed class ComposerTests
         Assert.Empty(composer.Complete(null));
     }
 
+    [Fact]
+    public void TheNullCompleterOffersNothing()
+    {
+        Assert.Empty(NullCompleter.Instance.Complete("@src/"));
+        Assert.Same(NullCompleter.Instance, NullCompleter.Instance);
+    }
+
+    [Fact]
+    public void EdgesAndEmptyStacksAreNoOps()
+    {
+        var composer = new Composer();
+        composer.Undo();
+        composer.Redo();
+        composer.MoveLeft();
+        composer.MoveRight();
+        composer.MoveUp();
+        composer.MoveDown();
+        composer.DeleteWordBackward();
+
+        Assert.Equal(string.Empty, composer.Text);
+        Assert.Equal(0, composer.Cursor);
+        Assert.False(composer.CanUndo);
+        Assert.False(composer.CanRedo);
+
+        composer.Insert("ab");
+        composer.MoveHome();
+        composer.MoveLeft();
+        composer.Delete();
+        composer.MoveRight();
+        Assert.Equal(1, composer.Cursor);
+    }
+
+    [Fact]
+    public void ClearEmptiesTheBufferAndForgetsThePaste()
+    {
+        var composer = new Composer();
+        var large = new string('y', 2_500);
+        composer.Paste(large);
+        composer.Insert("after");
+
+        composer.Clear();
+
+        Assert.Equal(string.Empty, composer.Text);
+        Assert.Equal(string.Empty, composer.ExpandedText);
+        Assert.Equal(0, composer.Cursor);
+    }
+
+    [Fact]
+    public void DeleteWordBackwardCollapsesASelectionInstead()
+    {
+        var composer = new Composer();
+        composer.SetText("one two");
+        composer.SelectAll();
+
+        composer.DeleteWordBackward();
+
+        Assert.Equal(string.Empty, composer.Text);
+    }
+
     private sealed class FixedCompleter : ICompleter
     {
         public IReadOnlyList<CompletionItem> Complete(string prefix) =>

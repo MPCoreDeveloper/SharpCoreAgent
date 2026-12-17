@@ -1120,7 +1120,23 @@ the second duplicates settings that would drift.
   scanner provisions (10.35.0.4138), so `dotnet build` reports the same findings without a token.
 - **The gate is "Sonar way",** unmodified: A ratings for reliability, security and maintainability, 80%
   coverage on new code, at most 3% duplication, every security hotspot reviewed. It is computed on every
-  run and shown in the badge above.
+  run and shown in the badge above. The repository's own bar is higher than the gate's floor: **90% line
+  coverage on changed code**, a security rating of **A with zero vulnerabilities and zero unreviewed
+  hotspots**, and 90% overall as a tracked climb rather than a switch — the harness that measures it and
+  the reasons it is a climb are in `specs/061-cline-parity/plan.md` §9.1.
+- **Mutation testing is the second opinion on the tests themselves — and it is deferred, with evidence.**
+  The plan was Stryker.NET on the `Tui` surface with `"test-runner": "mtp"`, the runner Stryker added for
+  Microsoft.Testing.Platform. Two versions were tried and neither produces a usable run here: **5.2.0**
+  ignores every include scope (`mutate` in the config, `-m`, `--since` all yielded **8,475 mutants** for the
+  whole CLI project — upstream [stryker-net#3814](https://github.com/stryker-mutator/stryker-net/issues/3814)),
+  and the MTP runner cannot yet narrow a mutant to the tests that touch it, so that set is tens of hours;
+  **4.16.0** aborts with "Initial testrun has more than 50% failing tests" on the MTP results
+  ([#3753](https://github.com/stryker-mutator/stryker-net/issues/3753)). No workflow was shipped, because a
+  gate that cannot finish is worse than none. The attempt did find a real weakness: three
+  `McpConfigCommandTests` cases assumed the apphost shape of the snippet, which a `dotnet`-launched host
+  does not produce; they now assert the `mcp serve` tail. The condition to turn mutation testing into a gate
+  is recorded in `specs/061-cline-parity/plan.md` §9.1 and `tasks.md` T038a.
+
 - **Where the project stands:** 9 824 lines analysed, 0 bugs, 0 vulnerabilities, 0 security hotspots, A for
   reliability, security and maintainability, 0% duplication, **0 code smells**, and 83.7% coverage
   (89.8% of lines, 72.6% of branches) across the 389 tests that scan ran. Those are the figures of that

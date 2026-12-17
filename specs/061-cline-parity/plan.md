@@ -702,6 +702,55 @@ Accessibility gates: `NO_COLOR` output contains no `ESC`; every state has a glyp
 `--plain` mode prints one linear line per event for screen readers; `SHARPCOREAGENT_REDUCED_MOTION`
 removes animation.
 
+### 9.1 Gates a phase closes on
+
+The suite is xUnit v3 on Microsoft.Testing.Platform, so there is no VSTest adapter anywhere and coverage
+comes from MTP's own `--coverage` extension. "The tests pass" is the floor, not the gate. Four measurements
+decide whether a slice ships, and three of them are automation rather than review:
+
+| Gate | Threshold | Measured by | Fails in |
+|---|---|---|---|
+| Coverage of changed code | ≥ 90% lines | `dotnet test --coverage`, read by SonarCloud as new-code coverage | Sonar quality gate (`eng/sonar-scan.ps1 -WaitForQualityGate`, on in `sonar.yml`) |
+| Coverage of the product | 90%, climbing; **83.9%** at the P0 phase-6 close (24,597 / 29,334 lines, excluding `eng/` tooling and the test MCP fixture) | the same Cobertura report | phase-close review: the number is recorded in `tasks.md` and may not fall |
+| Security | rating **A**, 0 vulnerabilities, 0 unreviewed hotspots | SonarCloud | the same quality gate |
+
+Two honest notes about those numbers.
+
+- **The 90% product target is a climb, not a switch.** The program adds ~5k new lines with tests attached
+  (the `Tui` surface is between 80% and 100% per file), so the average rises only as the older, thinner
+  assemblies are touched. The rule that can be enforced today is the one that matters: new code above 90%,
+  and the overall number never goes backwards.
+- **The gate is measured, not asserted.** A phase close writes the numbers into `tasks.md`; a number that
+  cannot be reproduced from `dotnet test --coverage` is not a gate result.
+
+#### Mutation testing — attempted, blocked, and why it is not a gate yet
+
+The intent was to run Stryker.NET on the `Tui` surface with `"test-runner": "mtp"`, because a survivor is a
+behaviour nothing asserts. Trying it against this repository produced a reproducible blocker rather than a
+score, and shipping a workflow that cannot finish would be worse than shipping none:
+
+- **Stryker 5.2.0 ignores the include scope.** `mutate` in `stryker-config.json` *and* `-m` on the command
+  line, run from the repository root and from the project directory, all produced **8,475 mutants** — the
+  whole CLI project — for globs such as `Tui/Composer.cs`, `**/Composer.cs` and `**/Tui/**/*.cs`.
+  `--since:HEAD~1` also produced 8,475. That is the upstream bug tracked as
+  [stryker-net#3814](https://github.com/stryker-mutator/stryker-net/issues/3814) (config filters silently
+  ignored); with per-test narrowing still missing on the MTP runner
+  ([#3117](https://github.com/stryker-mutator/stryker-net/issues/3117) is open), every mutant re-runs the
+  suite, so the full set is tens of hours, not a nightly job.
+- **Stryker 4.16.0 (the last 4.x with the MTP runner) aborts before mutating.** It reports "Initial testrun
+  has more than 50% failing tests" while three tests fail — and the three are
+  `Cli/McpConfigCommandTests`, which assert the whole argument list of the snippet they generate. A mutation
+  host launches the suite through `dotnet <assembly>.dll`, so the snippet correctly names the host plus the
+  assembly (`[dll, mcp, serve]`) and the assertion fails. The MTP result parsing is the known
+  [#3753](https://github.com/stryker-mutator/stryker-net/issues/3753) /
+  [#3920](https://github.com/stryker-mutator/stryker-net/issues/3920) family; the three assertions were a
+  genuine test weakness and are fixed (**T038b**) by asserting the `mcp serve` tail under either host shape.
+
+The condition to pick it up again is concrete and recorded as **T038a** in `tasks.md`: a Stryker release
+where `mutate` filters are honoured in a solution context, or the MTP runner narrowing kills per test. The
+three CWD-sensitive tests are a real finding from the attempt and are fixed independently (**T038b**), so
+the suite is mutation-ready when the tool is.
+
 ---
 
 ## 10. Complexity Tracking
