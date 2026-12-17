@@ -46,14 +46,32 @@ what the architecture tests police for the rest of the program.
 - [ ] **T004a** Define the consumer-owned ports (empty implementations later, signatures now):
       `Cli/Tui/Rendering/IBlockRenderer.cs` (one `Render` method over an `IRenderTarget`),
       `IRenderTarget.cs` (cells, text runs, clip, no `Console`), `Cli/Tui/{IStatusProvider,ICompleter,
-      ISyntaxHighlighter}.cs`, and `IApprovalPrompt.cs` (the dialog's whole contract).
+      ISyntaxHighlighter}.cs`, and `IApprovalPrompt.cs` (the dialog's whole contract). **Three of six landed,
+      under different names, and that is the finding.** `IBlockRenderer` + `BlockRenderer<T>` live in
+      `Tui/BlockRendering.cs` with `Render(item, BlockContext)`; `ISyntaxHighlighter` in
+      `Tui/SyntaxHighlighter.cs`; `ICompleter` in `Tui/Composer.cs`. `IRenderTarget` was not needed: the
+      renderers emit `StyledLine`s and `Screen` composes them, so a target interface would have had one
+      implementation and no second consumer to justify it. `IStatusProvider` likewise — the status bar reads
+      the session directly. `IApprovalPrompt` became `TuiApprovalBroker`, a delegate the loop attaches and
+      detaches around a run, which is narrower than a prompt interface and testable without a dialog. Left
+      open deliberately rather than ticked: the three absentee ports are recorded here as decisions, not as
+      work still to do.
 - [x] **T004b** [P] `tests/.../Architecture/ArchitectureTests.cs` (reflection, no new package): the layer
       graph; `Application` free of `System.Net.Http` and `System.Console`; every transcript block in the
       presenter namespace; the presenter implements `IAgentObserver`.
-- [ ] **T004c** [P] `Cli/Tui/Rendering/BlockRendererRegistry.cs`: an immutable registry keyed by
+- [x] **T004c** [P] `Cli/Tui/Rendering/BlockRendererRegistry.cs`: an immutable registry keyed by
       `TranscriptItem` type, built from DI registrations, with a `Validate()` that reports an item type
       with zero or two renderers. *Moved to Phase 4*: a registry with no renderers and no `IRenderTarget`
-      is a seam without a consumer, so it lands with the blocks (T027a guards it).
+      is a seam without a consumer, so it lands with the blocks (T027a guards it). **Landed as planned, one
+      file to the left**: `BlockRendererRegistry` sits in `Tui/BlockRendering.cs` beside the interface it
+      keys on, constructed from the renderers DI hands it, and its constructor rejects two renderers for one
+      type while `Validate(itemTypes)` names
+      every item type that has none — the message says a missing renderer "would render as a placeholder",
+      which is the failure T027a's guard exists to make impossible. One correction to the plan's wording:
+      the registry is *defensive* rather than frozen — it wraps a plain `Dictionary<Type, IBlockRenderer>`
+      behind an `IReadOnlyDictionary` property and is never mutated after construction, and its constructor
+      refuses both a type that is not a transcript item and two renderers claiming one type, naming both
+      renderers in the refusal.
 - [x] **T004d** [P] `tests/.../Support/ManualTimeProvider.cs`: a `TimeProvider` test double with
       `Advance`, so spinner and budget frames are deterministic without a testing package.
 - [x] **T004e** `specs/061-cline-parity/contracts/csharp.md`: the house rules as the reviewer-facing copy.
