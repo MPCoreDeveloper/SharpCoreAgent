@@ -47,8 +47,12 @@ public sealed record RenderRequest
     /// <summary>Gets a value indicating whether the view sticks to the newest line.</summary>
     public bool FollowTail { get; init; } = true;
 
+    /// <summary>Gets what the composer holds, when the surface draws text rather than a placeholder.</summary>
+    public string? ComposerText { get; init; }
+
     /// <summary>Gets the composer's placeholder text.</summary>
     public string ComposerPlaceholder { get; init; } = "Ask, /command or @file";
+
 }
 
 /// <summary>
@@ -150,9 +154,14 @@ public sealed class Renderer
         var prompt = request.Glyphs.Prompt + " ";
         var row = region.Height >= 3 ? 1 : 0;
         var room = Math.Max(1, region.Width - TextWidth.Measure(prompt));
+        var typed = request.ComposerText;
+        var body = string.IsNullOrEmpty(typed)
+            ? new StyledSpan(TextWidth.Truncate(request.ComposerPlaceholder, room), theme.Accents.Muted)
+            : new StyledSpan(TextWidth.Truncate(typed.ReplaceLineEndings(" "), room), theme.Text);
+
         Paint(screen, region, row, StyledLine.Of(
             new StyledSpan(prompt, promptColor, null, CellStyle.Bold),
-            new StyledSpan(TextWidth.Truncate(request.ComposerPlaceholder, room), theme.Accents.Muted)));
+            body));
     }
 
     private static void PaintStatus(Screen screen, Rect region, RenderRequest request)

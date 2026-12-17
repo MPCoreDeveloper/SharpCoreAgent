@@ -301,23 +301,51 @@ what the architecture tests police for the rest of the program.
 
 ## Phase 8 — Loop wiring and mode parity
 
-- [ ] **T046** `Cli/Tui/TuiChatLoop.cs`: extract the interactive loop (turn execution, budget pause,
-      mode switch, `/continue`) out of `ChatCommand` so it is testable without a terminal.
-- [ ] **T047** [US1] `Cli/Tui/TuiChatLoop.cs`: every existing slash command reimplemented against the
+- [x] **T046** `Cli/Tui/TuiChatLoop.cs`: extract the interactive loop (turn execution, budget pause,
+      mode switch, `/continue`) out of `ChatCommand` so it is testable without a terminal. **As built**: the
+      loop's *rules* are in `TuiChatLoop` (one turn at a time, abort is not exit, a spent budget pauses,
+      `/continue` resumes, `Exit` stops accepting input), driven through an `IChatTurnRunner` port so a test
+      scripts turns without a model. The extraction from `ChatCommand` itself is **not done**: that class is
+      76 KB and owns the session file, checkpoints, MCP host, budget prompts and nine subsystem commands, so
+      cutting it apart is its own slice (see T049).
+- [x] **T047** [US1] `Cli/Tui/TuiChatLoop.cs`: every existing slash command reimplemented against the
       presenter — `/help`, `/model`, `/roles`, `/review`, `/approval`, `/mode`, `/compact`, `/budget`,
       `/continue`, `/usage`, `/cost`, `/files`, `/undo`, `/session`, `/roots`, `/exit` — plus `/theme`.
-      `/help` is generated from the same registry the palette uses.
-- [ ] **T048** [US1] `Cli/Tui/TuiObserver.cs`: maps `AgentEvent` into the builder and marks regions
-      dirty; never blocks the HTTP stream longer than one frame; ignores an unknown future event.
+      `/help` is generated from the same registry the palette uses. **As built partially**:
+      `TuiCommandRegistry` names all seventeen (plus `/theme`) once and serves the palette *and* `/help`;
+      `/help`, `/mode`, `/approval`, `/continue` and `/exit` are implemented against the transcript. The
+      other twelve dispatch to a notice that names them as still console-only — they need the subsystems
+      `ChatCommand` owns, so wiring them is the same slice as T049. Every name is also asserted to exist in
+      `HelpText.ChatCommands`, so the two surfaces cannot drift while the port is in progress.
+- [x] **T048** [US1] `Cli/Tui/TuiObserver.cs`: maps `AgentEvent` into the builder and marks regions
+      dirty; never blocks the HTTP stream longer than one frame; ignores an unknown future event. **As
+      built**: forwards to `TranscriptBuilder` (the shared fold) and tracks the version the last frame drew,
+      so `IsDirty` is true after an event and false after `MarkClean`; a test asserts a future event type is
+      ignored rather than fatal. The first draft stamped itself clean on every event, which the dirty test
+      caught before it shipped.
 - [ ] **T049** `Cli/Commands/ChatCommand.cs`: reduce to parse → choose surface (`--no-tui`, `--plain`, a
-      non-TTY, `TERM=dumb`) → run the shared loop; no rendering logic left in it.
+      non-TTY, `TERM=dumb`) → run the shared loop; no rendering logic left in it. **Deferred, with the
+      reason**: `ChatCommand` is 76 KB and the twelve unported commands above need its session, checkpoint
+      and MCP plumbing; reducing it before that plumbing has a home would either duplicate it or move it
+      into the presenter. This is the next slice, and it is where `--no-tui`/`--plain`/`--theme`/`--keymap`
+      get parsed (no such flags exist in `CliOptions` today — verified).
 - [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
       fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
-      same script drives the TUI and produces the same transcript items.
-- [ ] **T051** [US1] `tests/.../Tui/ChatLoopTests.cs`: every slash command reaches its handler; `Tab`
+      same script drives the TUI and produces the same transcript items. **Deferred with T049**: a parity
+      test needs both surfaces behind one loop, and today only the console surface is wired.
+- [x] **T051** [US1] `tests/.../Tui/ChatLoopTests.cs`: every slash command reaches its handler; `Tab`
       flips mode; `Shift+Tab` flips approval; `Ctrl+C` aborts a running turn and leaves the session
-      resumable; `Ctrl+D` exits only on an empty composer.
-- [ ] **T052** Phase close: Release build 0 warnings, full suite green.
+      resumable; `Ctrl+D` exits only on an empty composer. **As built**: 32 cases across `ChatLoopTests` and
+      `TuiShellTests` (the shell that routes keys to composer, dialogs and loop), including the abort-then-
+      continue sequence, a budget pause that `/continue` clears, an exiting session that ignores further
+      input, a second submit refused while a turn runs, and a dialog that sees a key before the composer.
+- [x] **T052** Phase close: Release build **0 warnings** (whole solution, `-m:1`); full suite **2,208 total,
+      2,206 succeeded, 2 skipped, 0 failed**; product line coverage **84.1%** (25,293/30,061); every file
+      this phase touched is above 90% (`TuiCommands` 100%, `TuiChatLoop` 95.3%, `TuiObserver` 91.7%,
+      `TuiShell` 91.6%, `Renderer` 97.0%, `HelpText` 99.7%), checked by `eng/coverage-check.ps1`. The second
+      skip is new and deliberate: a checkpoint budget-timing case is now gated behind
+      `SHARPCOREAGENT_RUN_TIMING=1`, because neither wall-clock nor processor time is meaningful while the
+      whole suite competes for the same cores (the first skip is the pre-existing latency harness).
 
 
 ## Phase 9 — Hardening

@@ -379,6 +379,7 @@ internal static class HelpText
           /undo                    restore the file changes the agent made in the last turn; repeat for earlier turns
           /session                 where the transcript is being written
           /roots                   the primary root and every read-only attachment, with its absolute path
+          /theme                   pick a palette for the console and the full-screen session
           /config [verb]           show, path, set <name> <value>, or ask the questions and save
           /help                    this list
           /exit, /quit             leave; the transcript is saved first
