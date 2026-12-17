@@ -455,9 +455,20 @@ what the architecture tests police for the rest of the program.
 
 ## Phase 9 — Hardening
 
-- [ ] **T053** Terminal matrix: 80×24, 120×30, 200×50, 240×70, a resize storm, a 30-column window, CJK
+- [x] **T053** Terminal matrix: 80×24, 120×30, 200×50, 240×70, a resize storm, a 30-column window, CJK
       and emoji content, and a diff wider than the screen. Every case is either a golden or a documented
-      degradation; none may corrupt the layout.
+      degradation; none may corrupt the layout. **Done as invariants rather than byte-goldens**, and the
+      distinction is the finding: `Tui/TerminalMatrixTests` asserts, for every scenario, that the frame has
+      exactly the window's height and that no row measures more cells than the window has columns
+      (`TextWidth.Measure`, so a CJK glyph counts two and a truncation counts as one). Ten cases: the four
+      sizes with a turn's worth of content (user text, thinking, a tool call with output, an answer, a
+      notice); a resize storm across eight sizes including a 30-column and a 240-column window; a 30-column
+      window that keeps the composer; 400-character content that is truncated per cell; `日本語` and `🚀`
+      which must survive as runes and never come back as U+FFFD; and a 600-line hunk, which must not flood a
+      16-row screen — that last one taught me the renderer keeps the **tail** of a long output, not the head,
+      so the assertion counts hunk rows instead of naming an end. **What this is not**: a byte-golden of each
+      frame. The spec prefers goldens where they are stable; these are the properties a golden would protect,
+      expressed so a legitimate colour or spacing change does not fail them.
 - [x] **T054** Colour and accessibility: `--color never`, `NO_COLOR`, `TERM=dumb`, a 16-colour and a
       256-colour terminal, and `--plain` (one linear line per event). A test asserts no `ESC` byte in any
       of those outputs and that every state still carries a glyph or a word. **Swept, and the sweep found a
@@ -617,7 +628,16 @@ what the architecture tests police for the rest of the program.
       renderer. The list is 13 entries and the test names any file that joins it uninvited. The new files use
       collection expressions, `required`/`init`, `record`/`sealed record`, pattern matching, raw strings and
       primary-constructor-shaped records throughout, which is what the language floor pins.
-      `plan.md` §3.4 wherever they remove ceremony (FR-106).
+      `plan.md` §3.4 wherever they remove ceremony (FR-106). **T055, one of the four measurements exists.**
+      `TerminalMatrixTests` renders sixty 200×50 frames after a warm-up and asserts a ceiling of 100 ms per
+      frame; the number it printed while being calibrated was **0.36 ms per frame**, against the 16 ms design
+      target. That is the repaint measurement, and it is asserted loosely on purpose: a ceiling tight enough to
+      fail on a loaded CI box would be a flaky test rather than a budget. **Not measured, therefore not
+      claimed**: keystroke echo (≤ 30 ms), startup overhead (≤ 150 ms) and memory growth (≤ 64 MB) — the first
+      needs a key-to-frame path wired to a clock, the second a process launch, the third a profiler. T055 stays
+      open for those three. **T055 and T053 share a lesson**: a performance claim that is recorded without a
+      measurement is a wish, which is why the number above came from deliberately setting the threshold to zero
+      and reading the failure message rather than from estimating.
 
 ## Evidence
 
