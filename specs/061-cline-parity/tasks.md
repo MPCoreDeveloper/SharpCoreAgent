@@ -382,7 +382,15 @@ what the architecture tests police for the rest of the program.
       each list, each "nothing has run yet", and the rule that an unpriced model prints "no price known"
       rather than `$0.00`. `ChatCommand` is 1 654 lines, its coverage 71,8 %. What still sits in it is the
       `/budget` printer, `SwitchModel`/`Apply`/`ApplyRoleModel` (they call each other) and `HandleCommand`'s
-      dispatch.
+      dispatch. **Sixth pass**: the dispatch itself has left. `Sessions/ConsoleCommands.Run` owns the seventeen
+      commands behind two writers and returns `(KeepGoing, Last, ConfigArgument)`; `/config` is the one command
+      that stayed, because it needs the settings path and the wizard, and the result hands its argument back so
+      the host keeps it. `ChatCommand` is **1 285 lines**; `ConsoleCommands` is **100 %** covered by 27 cases in
+      `ConsoleCommandsTests`. What is left in the class is the turn loop, session open/save, `/undo`, `/review`,
+      `/config` and the banner — no report and no slash-command branch. One finding, recorded by a test rather
+      than fixed inside a refactor: `/model nope` on a known provider is taken at face value
+      (`DeepSeekChatModel.DescriptorFor` fabricates a descriptor for an id it does not know, so a model
+      published after this build still runs, and a typo does too).
 - [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
       fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
       same script drives the TUI and produces the same transcript items. **Still deferred**: the transcript

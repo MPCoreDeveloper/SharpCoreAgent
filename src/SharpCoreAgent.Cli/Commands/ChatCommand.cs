@@ -190,7 +190,7 @@ internal static class ChatCommand
             ("model", session.ActiveModel.QualifiedName),
             ("approval", string.Create(
                 CultureInfo.InvariantCulture,
-                $"{Name(cli.Approval)} · mode {Name(cli.Mode)} · budget {SessionReports.BudgetText(session.MaxTotalTokens)}")),
+                $"{ConsoleCommands.Name(cli.Approval)} · mode {ConsoleCommands.Name(cli.Mode)} · budget {SessionReports.BudgetText(session.MaxTotalTokens)}")),
         };
 
         // A row only when something is attached, so a session without attachments prints the same banner it
@@ -367,7 +367,7 @@ internal static class ChatCommand
             // `/review` is the one command that runs a turn, so it is handled here rather than in
             // HandleCommand: it needs the agent, the observer and the cancellation split, and it must save the
             // transcript afterwards like any other turn.
-            if (line[0] == '/' && Is(CommandOf(line), "/review"))
+            if (line[0] == '/' && ConsoleCommands.Is(ConsoleCommands.CommandOf(line), "/review"))
             {
                 last = await RunReviewAsync(provider, cli, agent, session, line, observer, scope, theme)
                     .ConfigureAwait(false);
@@ -383,13 +383,13 @@ internal static class ChatCommand
 
             // Undo is the other command that changes state outside the transcript, and it needs the journal rather
             // than the command parser, so it is handled here beside /review.
-            if (line[0] == '/' && Is(CommandOf(line), "/undo"))
+            if (line[0] == '/' && ConsoleCommands.Is(ConsoleCommands.CommandOf(line), "/undo"))
             {
                 Undo(checkpoints, session, theme);
                 continue;
             }
 
-            if (line[0] == '/' && !Is(line, "/continue"))
+            if (line[0] == '/' && !ConsoleCommands.Is(line, "/continue"))
             {
                 var (keepGoing, updated) = HandleCommand(line, session, last, cli, path, theme, settingsPath);
                 if (!keepGoing)
@@ -510,7 +510,7 @@ internal static class ChatCommand
             string.Concat(
                 theme.Dim(session.ActiveModel.Id),
                 theme.Dim(" · "),
-                theme.Dim(Name(session.Mode)),
+                theme.Dim(ConsoleCommands.Name(session.Mode)),
                 paused ? theme.Warning(" · paused") : string.Empty,
                 theme.Accent(" ❯ ")),
             scope.ExitToken).ConfigureAwait(false);
@@ -682,7 +682,7 @@ internal static class ChatCommand
         CancellationScope scope,
         AnsiTheme theme)
     {
-        var command = CommandOf(line);
+        var command = ConsoleCommands.CommandOf(line);
         var focus = line.Length > command.Length ? line[(command.Length + 1)..].Trim() : string.Empty;
         var reviewer = AgentRoles.For(cli, AgentRole.Reviewer);
         var model = reviewer ?? session.ActiveModel;
@@ -721,17 +721,6 @@ internal static class ChatCommand
     private static string ReviewPrompt(string focus) => focus.Length == 0
         ? PromptLibrary.ReviewInstruction
         : string.Concat(PromptLibrary.ReviewInstruction, "\n\nFocus: ", focus);
-
-    /// <summary>
-    /// Splits the command word off a line the developer typed.
-    /// </summary>
-    /// <param name="line">The trimmed line, starting with <c>/</c>.</param>
-    /// <returns>The command, without its argument.</returns>
-    private static string CommandOf(string line)
-    {
-        var space = line.IndexOf(' ', StringComparison.Ordinal);
-        return space < 0 ? line : line[..space];
-    }
 
     /// <summary>
     /// Lists the workspace's saved transcripts, newest first, without opening a model or asking for a credential.
@@ -900,152 +889,13 @@ internal static class ChatCommand
         AnsiTheme theme,
         string settingsPath)
     {
-        var command = CommandOf(line);
-        var space = line.IndexOf(' ', StringComparison.Ordinal);
-        var argument = space < 0 ? string.Empty : line[(space + 1)..].Trim();
-
-        if (Is(command, "/exit") || Is(command, "/quit"))
+        var result = ConsoleCommands.Run(line, session, last, cli, path, theme, Console.Out, Console.Error);
+        if (result.ConfigArgument is not null)
         {
-            return (false, last);
+            Configure(result.ConfigArgument, session, cli, settingsPath, theme);
         }
 
-        if (Is(command, "/help"))
-        {
-            Console.Out.WriteLine(HelpText.ChatCommands);
-            return (true, last);
-        }
-
-        if (Is(command, "/model"))
-        {
-            SwitchModel(session, argument, theme);
-            return (true, last);
-        }
-
-        if (Is(command, "/approval"))
-        {
-            if (argument.Length == 0)
-            {
-                // Bare `/approval` reports, exactly as `/model` and `/mode` do: a developer who wants to
-                // know what the session is set to should not have to guess or restart the loop.
-                Console.Out.WriteLine($"{theme.Dim("approval:")} {Name(session.Approval)}{Describe(session.Approval, theme)}");
-
-                // The tools waved through one at a time are part of "what is this session set to", and they are invisible
-                // everywhere else: the answer to "why did that not ask me?" has to be findable.
-                if (session.ApprovedTools.Count > 0)
-                {
-                    Console.Out.WriteLine(
-                        $"{theme.Dim("approved")} {string.Join(", ", session.ApprovedTools)} {theme.Dim("(this session only; /approval forget revokes)")}");
-                }
-
-                return (true, last);
-            }
-
-            if (Is(argument, "forget") || Is(argument, "reset"))
-            {
-                // Revoking is the other half of a session-scoped yes: the developer who typed `t` for a tool they have now
-                // finished with should be able to make it ask again without restarting the conversation.
-                var forgotten = session.ForgetApprovedTools();
-                Console.Out.WriteLine(forgotten == 0
-                    ? "approval: nothing to forget; no tool was approved on its own"
-                    : $"approval: {forgotten} tool(s) ask again");
-                return (true, last);
-            }
-
-            if (CliOptions.TryParseApproval(argument, out var mode))
-            {
-                session.Approval = mode;
-                Console.Error.WriteLine($"{theme.Dim("approval:")} {Name(mode)}{Describe(mode, theme)}");
-            }
-            else
-            {
-                Console.Error.WriteLine("usage: /approval readonly|ask|allow|forget");
-            }
-
-            return (true, last);
-        }
-
-        if (Is(command, "/mode"))
-        {
-            if (argument.Length == 0)
-            {
-                Console.Out.WriteLine($"{theme.Dim("mode:")} {Name(session.Mode)}");
-            }
-            else if (CliOptions.TryParseMode(argument, out var mode))
-            {
-                session.Mode = mode;
-                Console.Error.WriteLine($"{theme.Dim("mode:")} {Name(mode)}");
-                ApplyRoleModel(session, cli, mode, theme);
-            }
-            else
-            {
-                Console.Error.WriteLine("usage: /mode plan|act");
-            }
-
-            return (true, last);
-        }
-
-        if (Is(command, "/roles"))
-        {
-            SessionReports.PrintRoles(cli, session, theme, Console.Out);
-            return (true, last);
-        }
-
-        if (Is(command, "/compact"))
-        {
-            var keep = argument.Length == 0 ? 8 : ParseKeep(argument);
-            var removed = session.Compact(keep);
-            Console.Out.WriteLine(removed == 0
-                ? "nothing to compact: the transcript already fits"
-                : $"compacted: dropped {removed} old message(s), kept the system prompts and the last {keep}");
-            return (true, last);
-        }
-
-        if (Is(command, "/budget"))
-        {
-            SessionReports.RunBudget(argument, session, cli, theme, Console.Out, Console.Error);
-            return (true, last);
-        }
-
-        if (Is(command, "/usage"))
-        {
-            SessionReports.PrintUsage(session, theme, Console.Out);
-            return (true, last);
-        }
-
-        if (Is(command, "/cost"))
-        {
-            SessionReports.PrintCost(session, theme, Console.Out);
-            return (true, last);
-        }
-
-        if (Is(command, "/files"))
-        {
-            SessionReports.PrintFiles(last, theme, Console.Out);
-            return (true, last);
-        }
-
-        if (Is(command, "/session"))
-        {
-            Console.Out.WriteLine(cli.SaveSession ? path : "session saving is off (--no-session)");
-            return (true, last);
-        }
-
-        if (Is(command, "/roots"))
-        {
-            // The same formatter list_roots uses, so the answer a developer reads and the answer the model reads
-            // cannot drift apart. Native separators here: this line is for the shell, not for a tool call.
-            Console.Out.WriteLine(RootListing.DescribeForConsole(session.Workspace));
-            return (true, last);
-        }
-
-        if (Is(command, "/config"))
-        {
-            Configure(argument, session, cli, settingsPath, theme);
-            return (true, last);
-        }
-
-        Console.Error.WriteLine($"unknown command '{command}'. Type /help to see the commands.");
-        return (true, last);
+        return (result.KeepGoing, result.Last);
     }
 
     /// <summary>
@@ -1091,13 +941,13 @@ internal static class ChatCommand
             return;
         }
 
-        if (Is(verb, "path"))
+        if (ConsoleCommands.Is(verb, "path"))
         {
             Console.Out.WriteLine(settingsPath);
             return;
         }
 
-        if (Is(verb, "show"))
+        if (ConsoleCommands.Is(verb, "show"))
         {
             _ = ConfigCommand.Execute(
                 cli with { Command = CliCommand.Config, ConfigAction = ConfigAction.Show },
@@ -1107,7 +957,7 @@ internal static class ChatCommand
             return;
         }
 
-        if (Is(verb, "set"))
+        if (ConsoleCommands.Is(verb, "set"))
         {
             var split = rest.IndexOf(' ', StringComparison.Ordinal);
             if (split < 0)
@@ -1201,109 +1051,12 @@ internal static class ChatCommand
 
         if (!string.Equals(model.QualifiedName, session.ActiveModel.QualifiedName, StringComparison.Ordinal))
         {
-            Apply(session, model, theme);
+            ConsoleCommands.Apply(session, model, theme, Console.Out, Console.Error);
         }
 
         // A changed role applies to the mode the conversation is in, so `/config set executor …` takes effect
         // without waiting for the next mode switch.
-        ApplyRoleModel(session, applied, session.Mode, theme);
-    }
-
-    /// <summary>
-    /// Switches to the model the role for this mode names, when it names one.
-    /// </summary>
-    /// <param name="session">The conversation to switch.</param>
-    /// <param name="cli">The command line, which holds the roles.</param>
-    /// <param name="mode">The mode the next turn will run in.</param>
-    /// <param name="theme">The palette the confirmation is rendered with.</param>
-    /// <remarks>
-    /// A role is only a model when the developer named one. With no <c>--planner</c>, switching to plan keeps
-    /// whatever <c>/model</c> chose — the behaviour of every session before roles existed — so the rule here is
-    /// "the role wins only where it exists", not "the role resets the model".
-    /// </remarks>
-    private static void ApplyRoleModel(AgentSession session, CliOptions cli, AgentMode mode, AnsiTheme theme)
-    {
-        var role = AgentRoles.ForMode(mode);
-
-        // A role that names nothing falls back to the session's own model, so leaving a plan turn that ran on
-        // the planner's model returns the act turn to what `/model` chose rather than keeping the planner's.
-        var model = AgentRoles.For(cli, role) ?? session.SessionModel;
-        if (string.Equals(model.QualifiedName, session.ActiveModel.QualifiedName, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        if (!model.SupportsTools)
-        {
-            Console.Error.WriteLine(
-                $"refused: {model.QualifiedName} is declared as not supporting tool calls, so the {AgentRoles.Name(role)} role keeps the current model.");
-            return;
-        }
-
-        session.SwitchModel(model);
-        var why = AgentRoles.For(cli, role) is null ? "the session model" : $"the {AgentRoles.Name(role)} model";
-        Console.Error.WriteLine($"{theme.Dim("model:")} {model.QualifiedName} {theme.Dim($"({why})")}");
-    }
-
-
-    /// <summary>
-    /// Applies <c>/model</c>, which takes a bare identifier or a <c>provider:id</c> pair.
-    /// </summary>
-    /// <param name="session">The conversation to switch.</param>
-    /// <param name="argument">The argument, or empty to report the active model.</param>
-    /// <param name="theme">The palette the confirmation is rendered with.</param>
-    private static void SwitchModel(AgentSession session, string argument, AnsiTheme theme)
-    {
-        if (argument.Length == 0)
-        {
-            Console.Out.WriteLine(theme.Strong(session.ActiveModel.QualifiedName));
-            return;
-        }
-
-        if (ModelCatalog.TryParseQualified(argument, out var qualified))
-        {
-            Apply(session, qualified!, theme);
-            return;
-        }
-
-        if (ModelCatalog.TryResolveAlias(argument, out var aliasProvider, out var aliasModel))
-        {
-            Apply(session, ModelCatalog.DescriptorFor(aliasProvider, aliasModel), theme);
-            return;
-        }
-
-        if (argument.Contains(':', StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"unknown model '{argument}'. Name a known provider, for example grok:grok-4.7.");
-            return;
-        }
-
-        // A bare identifier keeps the provider: "/model deepseek-reasoner" while on deepseek.
-        try
-        {
-            Apply(session, ModelCatalog.DescriptorFor(session.ActiveModel.Provider, argument), theme);
-        }
-        catch (ArgumentException ex)
-        {
-            Console.Error.WriteLine(ex.Message);
-        }
-    }
-
-    private static void Apply(AgentSession session, ModelDescriptor model, AnsiTheme theme)
-    {
-        if (!model.SupportsTools)
-        {
-            // Switching would leave the developer in a conversation where every tool call is refused
-            // by the loop itself, so the switch is refused with the reason instead.
-            Console.Error.WriteLine(
-                $"refused: {model.QualifiedName} is declared as not supporting tool calls, so a turn on it could not use a single tool.");
-            return;
-        }
-
-        // `/model` is a decision about the conversation, so it moves the session's own model as well as the
-        // active one: the next mode switch falls back to it where a role names nothing.
-        session.ChooseModel(model);
-        Console.Out.WriteLine($"{theme.Dim("model:")} {theme.Strong(model.QualifiedName)}");
+        ConsoleCommands.ApplyRoleModel(session, applied, session.Mode, theme, Console.Error);
     }
 
     /// <summary>
@@ -1376,33 +1129,6 @@ internal static class ChatCommand
                 "Developer note: /undo restored the file changes from the previous turn. Do not assume those edits still exist; re-read a file before changing it. Changes made by shell or MCP tools are not covered."));
         }
     }
-
-    private static string Name(ApprovalMode mode) => mode switch
-    {
-        ApprovalMode.ReadOnly => "readonly",
-        ApprovalMode.AllowAll => "allow",
-        _ => "ask",
-    };
-
-    private static string Name(AgentMode mode) => mode == AgentMode.Plan ? "plan" : "act";
-
-    /// <summary>
-    /// Explains what an approval mode means for the next tool call.
-    /// </summary>
-    /// <param name="mode">The mode to describe.</param>
-    /// <param name="theme">The palette the note is rendered with.</param>
-    /// <returns>A parenthesised note, or an empty string when the name says it all.</returns>
-    /// <remarks>
-    /// <c>allow</c> is the only mode with a scope worth stating: it lasts until the process exits and is
-    /// deliberately never written to the settings file, so the note says both things where the developer
-    /// chose it rather than burying them in the documentation.
-    /// </remarks>
-    private static string Describe(ApprovalMode mode, AnsiTheme theme) => mode switch
-    {
-        ApprovalMode.AllowAll => theme.Dim(" (until this session exits; not saved)"),
-        ApprovalMode.ReadOnly => theme.Dim(" (read-only tools only)"),
-        _ => theme.Dim(" (destructive tools ask first)"),
-    };
 
     /// <summary>The message sent after a continued budget, so the interrupted request carries on.</summary>
     private const string ContinuePrompt = "Continue from where you stopped.";
@@ -1554,16 +1280,5 @@ internal static class ChatCommand
         Stop,
     }
 
-    /// <summary>
-    /// Reads <c>/compact</c>'s optional window, clamped to a range that keeps a conversation usable.
-    /// </summary>
-    /// <param name="argument">The text after the command; anything unparsable keeps the default.</param>
-    /// <returns>The number of recent messages to keep.</returns>
-    private static int ParseKeep(string argument) =>
-        int.TryParse(argument, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
-            ? Math.Clamp(value, 1, 200)
-            : 8;
 
-    private static bool Is(string value, string expected) =>
-        string.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
 }
