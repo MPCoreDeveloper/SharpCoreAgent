@@ -1,0 +1,3 @@
+tool: read_file · failed · no file at 'missing.txt' · {duration}
+assistant: read_file did not succeed: no file at 'missing.txt'
+turn: completed · 2 iteration(s) · 2770 in / 14 out

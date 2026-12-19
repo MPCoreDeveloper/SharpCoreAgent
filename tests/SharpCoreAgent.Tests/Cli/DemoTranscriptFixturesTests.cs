@@ -35,7 +35,18 @@ public sealed class DemoTranscriptFixturesTests
     public async Task TheJsonStreamMatchesItsFixture(string name, string input, string extra) =>
         await AssertMatchesFixture(name, input, extra, json: true);
 
-    private static async Task AssertMatchesFixture(string name, string input, string extra, bool json)
+    [Theory]
+    [MemberData(nameof(Scenarios))]
+    public async Task ThePlainSurfaceMatchesItsFixture(string name, string input, string extra) =>
+        await AssertMatchesFixture(name, input, extra, json: false, moreArguments: ["--plain"], suffix: "plain.");
+
+    private static async Task AssertMatchesFixture(
+        string name,
+        string input,
+        string extra,
+        bool json,
+        string[]? moreArguments = null,
+        string suffix = "")
     {
         using var workspace = TempDirectory.Create();
         await File.WriteAllTextAsync(
@@ -66,6 +77,11 @@ public sealed class DemoTranscriptFixturesTests
             arguments.AddRange(extra.Split(' ', StringSplitOptions.RemoveEmptyEntries));
         }
 
+        if (moreArguments is not null)
+        {
+            arguments.AddRange(moreArguments);
+        }
+
         var exit = await ChatCommand.ExecuteAsync(CliOptions.Parse([.. arguments], _ => null), scope);
 
         Assert.Equal(ExitCodes.Success, exit);
@@ -73,7 +89,7 @@ public sealed class DemoTranscriptFixturesTests
         // stdout is the transcript; the banner, the prompt and the closing summary are chrome on stderr and
         // deliberately not part of the fixture.
         var recorded = Normalize(console.Out.ToString(), workspace.Path);
-        var file = Path.Combine(FixturesDirectory(), $"{name}{(json ? ".json" : ".txt")}");
+        var file = Path.Combine(FixturesDirectory(), $"{name}.{suffix}{(json ? "json" : "txt")}");
 
         if (Environment.GetEnvironmentVariable("SHARPCOREAGENT_UPDATE_FIXTURES") == "1")
         {

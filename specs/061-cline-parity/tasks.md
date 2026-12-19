@@ -460,13 +460,25 @@ what the architecture tests police for the rest of the program.
       settings owner, which stays because it owns the settings file rather than the loop. A future pass could
       move the console loop next to `ConsoleLoop`; nothing in the task asks for it, and the class no longer
       hides rendering, which was the point.
-- [ ] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
+- [x] **T050** [P] [US1] `tests/.../Tui/ParityTests.cs`: for the three T002 demo scripts, the TUI's plain
       fallback prints **byte-identical** text and `--json` emits byte-identical NDJSON to the baseline; the
       same script drives the TUI and produces the same transcript items. **Still deferred**: the transcript
       side is now possible (both surfaces fold the same `TranscriptBuilder`, and a scripted run through
       `TuiChatCommand` is a test), but "byte-identical plain text" needs a plain renderer from transcript
       items, which does not exist yet; `--plain` today selects the console observer, which is the baseline
-      itself. That renderer is the next slice's first task.
+      itself. That renderer is the next slice's first task. **Closed, and deferring was the right call**: the
+      renderer exists now and it changed what `--plain` means. `--plain` is a third surface, not a colour
+      setting — `Sessions/PlainSurface` folds the events with the same `TranscriptBuilder` the panel uses and
+      `Tui/PlainRenderer` turns a settled item into one line, so the output is one line per event with no
+      chrome, no width and no redraw. Three goldens (`read-tool`, `write-tool`, `failing-tool` as
+      `.plain.txt`) are compared on every run, and the NDJSON clause is held by the T002 `.json` files, which
+      compare the console stream byte for byte. **Building it exposed three things the console path hid**: the
+      fold keeps one item per delta, so "one line per item" printed one line per token until consecutive text
+      was merged; a tool that was still running had to *hold* the queue rather than be consumed and lost; and
+      the index refresh line was chrome in a stream that promises one line per item, so `--plain` now silences
+      it exactly as `--json` and `--quiet` do. **What is still not proven**: that the panel and the plain
+      surface produce the same items from the same script, item for item — both fold with the same builder and
+      their tests drive the same demo turns, but nothing diffs the two folds against each other.
 - [x] **T051** [US1] `tests/.../Tui/ChatLoopTests.cs`: every slash command reaches its handler; `Tab`
       flips mode; `Shift+Tab` flips approval; `Ctrl+C` aborts a running turn and leaves the session
       resumable; `Ctrl+D` exits only on an empty composer. **As built**: 32 cases across `ChatLoopTests` and

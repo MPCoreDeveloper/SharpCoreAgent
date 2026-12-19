@@ -128,14 +128,18 @@ internal static class ChatCommand
         // tokens recorded in it, so it starts with that spend as headroom; from then on `/budget` is the way up.
         session.MaxTotalTokens ??= options.MaxTotalTokens + session.TokensSpent;
 
-        var observer = new ConsoleObserver(
-            Console.Out,
-            Console.Error,
-            json: cli.Json,
-            cli.Quiet,
-            theme,
-            verbose: cli.Verbose,
-            budget: () => (session.TokensSpent, session.MaxTotalTokens ?? options.MaxTotalTokens));
+        // Two observers, one decision: the plain surface prints a settled item once and never redraws, which is
+        // what a pipe or a screen reader needs, while the console observer streams text as it arrives.
+        IAgentObserver observer = surface == ChatSurface.Plain
+            ? new PlainSurface(Console.Out, cli.Quiet)
+            : new ConsoleObserver(
+                Console.Out,
+                Console.Error,
+                json: cli.Json,
+                cli.Quiet,
+                theme,
+                verbose: cli.Verbose,
+                budget: () => (session.TokensSpent, session.MaxTotalTokens ?? options.MaxTotalTokens));
 
         if (!cli.Quiet)
         {
