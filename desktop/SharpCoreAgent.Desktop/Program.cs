@@ -1,5 +1,5 @@
 using System.IO;
-using System.Windows;
+using Avalonia;
 
 namespace SharpCoreAgent.Desktop;
 
@@ -7,9 +7,10 @@ namespace SharpCoreAgent.Desktop;
 /// Entry point: <c>sharpcoreagent-desktop [workspace] [--agent &lt;path&gt;]</c>.
 /// </summary>
 /// <remarks>
-/// One window, one workspace, one child process. There is deliberately no tray icon, no second window and no
-/// scheduler yet: those are phases B and C of <c>specs/069-desktop-shell/spec.md</c>, and shipping the window
-/// without them is what makes the first phase reviewable.
+/// One window, one workspace, one child process. The window draws the transcript itself; the agent publishes it
+/// as server-sent events over loopback, which is the same contract the browser page reads. There is deliberately
+/// no tray icon and no scheduler yet: those are phases B and C of <c>specs/069-desktop-shell/spec.md</c>, and
+/// shipping the window without them is what makes the first phase reviewable.
 /// </remarks>
 internal static class Program
 {
@@ -20,10 +21,18 @@ internal static class Program
 
         // A refusal is shown where the message is read - in the window - rather than in a modal box that blocks
         // anything scripted. Exit code 2 says a launch was refused; 0 says a window was shown and closed.
-        var application = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-        application.Run(new AgentWindow(workspace, agent, error));
+        Startup.Workspace = workspace;
+        Startup.Binary = agent;
+        Startup.Refusal = error;
+
+        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         return error is null ? 0 : 2;
     }
+
+    /// <summary>The Avalonia builder: platform detection only, no backend is chosen by hand.</summary>
+    /// <returns>The builder the host starts.</returns>
+    internal static AppBuilder BuildAvaloniaApp() =>
+        AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
 
     /// <summary>
     /// Reads the two arguments this host has: where to run, and which executable to run.

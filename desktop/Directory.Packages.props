@@ -1,0 +1,33 @@
+<Project>
+
+  <!--
+    The desktop host's own package universe.
+
+    This file exists because MSBuild stops walking upward at the first Directory.Packages.props it finds: without
+    it, `desktop/` would inherit the tool's central versions, and one of them cannot be shared. The repository pins
+    SkiaSharp's native binaries at 4.148.0 for PDF rendering and OCR; Avalonia 11.3's Skia backend is built against
+    SkiaSharp 2.88.9 and needs the matching native library, because a 4.x `libSkiaSharp` has no
+    `sk_fontmgr_ref_default` and the window dies on its first frame with an EntryPointNotFoundException. Two
+    requirements, two graphs - which is also what "the shell's dependencies never reach the tool" (A10) means in
+    practice.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Without this, the three native rows below would only apply where a package is referenced directly. -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- One version for the three Avalonia packages: a mixed set compiles and then fails at runtime. -->
+    <PackageVersion Include="Avalonia" Version="11.3.24" />
+    <PackageVersion Include="Avalonia.Desktop" Version="11.3.24" />
+    <PackageVersion Include="Avalonia.Themes.Fluent" Version="11.3.24" />
+
+    <!-- The managed library and its three native companions, and the four numbers must stay equal. -->
+    <PackageVersion Include="SkiaSharp" Version="2.88.9" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Win32" Version="2.88.9" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="2.88.9" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.macOS" Version="2.88.9" />
+  </ItemGroup>
+
+</Project>

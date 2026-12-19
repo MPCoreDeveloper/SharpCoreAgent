@@ -17,9 +17,14 @@ internal sealed class AgentProcess : IDisposable
     private const int MaxRememberedErrors = 40;
 
     private readonly Process child;
+    private readonly Action<string>? progress;
     private readonly List<string> errors = [];
 
-    private AgentProcess(Process child) => this.child = child;
+    private AgentProcess(Process child, Action<string>? progress)
+    {
+        this.child = child;
+        this.progress = progress;
+    }
 
     /// <summary>Raised, on a thread-pool thread, when the child exits.</summary>
     public event EventHandler? Exited;
@@ -30,11 +35,13 @@ internal sealed class AgentProcess : IDisposable
     /// <param name="binary">The executable, or <c>null</c> to take <c>sharpcoreagent</c> from the PATH.</param>
     /// <param name="workspace">The directory the agent runs in.</param>
     /// <param name="cancellationToken">Stops the wait, not the child.</param>
+    /// <param name="progress">Where the child's own stderr lines go, so a slow first start shows why.</param>
     /// <returns>An outcome that says which of the three things happened: serving, refused, or stopped.</returns>
     public static async Task<AgentStart> StartAsync(
         string? binary,
         string workspace,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<string>? progress = null)
     {
         var start = new ProcessStartInfo(binary ?? "sharpcoreagent")
         {
@@ -66,7 +73,7 @@ internal sealed class AgentProcess : IDisposable
             return AgentStart.Refused($"could not start '{start.FileName}' in {workspace}.");
         }
 
-        var agent = new AgentProcess(child);
+        var agent = new AgentProcess(child, progress);
         child.ErrorDataReceived += agent.Remember;
         child.BeginErrorReadLine();
 
@@ -147,6 +154,8 @@ internal sealed class AgentProcess : IDisposable
                 errors.Add(line);
             }
         }
+
+        progress?.Invoke(line);
     }
 }
 

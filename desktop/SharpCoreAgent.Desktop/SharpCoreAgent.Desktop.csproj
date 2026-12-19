@@ -1,28 +1,34 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The desktop host: a window that shows the agent's own chat page.
+    The desktop host: one window for one workspace, on every desktop the tool runs on.
 
-    Its own project, its own solution, and deliberately not in SharpCoreAgent.slnx - P8 / A10 calls it a
-    host, not the agent. Nothing under src/ references this project, so the sharpcoreagent package never
-    carries WebView2; that is what keeps "no new package reference for P0-P7" true while the shell still
-    gets the dependency it needs.
+    Avalonia rather than a webview, for the reason the roadmap's first decision record gives: the UI is written
+    in C# and drawn by this repository, so there is no page to keep in step, no JavaScript, and no platform
+    that ships a different renderer. The project targets `net11.0` (not `net11.0-windows`) on purpose - a host
+    that only builds on Windows is not the cross-platform surface this round is for.
+
+    Its own project and its own solution, deliberately outside SharpCoreAgent.slnx: P8 / A10 call the shell a
+    host, not the agent, so nothing under src/ references it and the `sharpcoreagent` package never carries a UI
+    framework.
   -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net11.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF>
+    <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>preview</LangVersion>
     <AssemblyName>sharpcoreagent-desktop</AssemblyName>
     <RootNamespace>SharpCoreAgent.Desktop</RootNamespace>
-    <Description>A window for the sharpcoreagent chat page: same workspace, same session, no browser tab.</Description>
+    <Description>A cross-platform window for sharpcoreagent: same workspace, same session, no browser.</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Pinned in Directory.Packages.props, like every other package in this repository. -->
-    <PackageReference Include="Microsoft.Web.WebView2" />
+    <!-- Versions are pinned in Directory.Packages.props, like every other package in this repository. -->
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
   </ItemGroup>
 
 </Project>
+

@@ -1,0 +1,142 @@
+using System.Net.Http;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+
+namespace SharpCoreAgent.Desktop;
+
+/// <summary>
+/// The four endpoints <c>sharpcoreagent serve</c> publishes, as a typed client.
+/// </summary>
+/// <remarks>
+/// The host speaks the same contract the browser page speaks — <c>GET /api/state</c>, <c>GET /api/events</c>
+/// (server-sent events), <c>POST /api/turn</c>, <c>POST /api/approval</c> and <c>POST /api/settings</c> — so a
+/// terminal, a browser tab and this window can drive one session at the same time. Nothing here interprets a
+/// transcript: frames are handed to the window as JSON text, which is why an unknown event type shows up as a
+/// notice instead of a crash.
+/// </remarks>
+internal sealed class ChatClient : IDisposable
+{
+    private readonly HttpClient http;
+
+    /// <summary>Points the client at the URL <c>serve</c> printed.</summary>
+    /// <param name="url">The loopback base URL, ending in a slash.</param>
+    public ChatClient(string url)
+    {
+        http = new HttpClient
+        {
+            BaseAddress = new Uri(url),
+            Timeout = Timeout.InfiniteTimeSpan,
+        };
+    }
+
+    /// <summary>Reads the session's model, approval mode, plan/act mode and spend.</summary>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The state the status bar shows.</returns>
+    public async Task<SessionState> StateAsync(CancellationToken cancellationToken)
+    {
+        var body = await http.GetStringAsync("api/state", cancellationToken).ConfigureAwait(false);
+        using var document = JsonDocument.Parse(body);
+        var root = document.RootElement;
+        return new SessionState(
+            Text(root, "model") ?? "?",
+            Text(root, "approval") ?? "ask",
+            Text(root, "mode") ?? "act",
+            Number(root, "tokensSpent"),
+            Number(root, "ceiling"));
+    }
+
+    /// <summary>Reads the event stream until the caller stops it.</summary>
+    /// <param name="cancellationToken">Stops the read and the request under it.</param>
+    /// <returns>One JSON frame per event, without the SSE <c>data:</c> envelope.</returns>
+    public async IAsyncEnumerable<string> EventsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        using var response = await http
+            .GetAsync("api/events", HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            if (line is null)
+            {
+                yield break;
+            }
+
+            // ": connected" and ": ping" are the server's keep-alive comments, not frames.
+            if (line.Length == 0 || line[0] == ':')
+            {
+                continue;
+            }
+
+            if (line.StartsWith("data: ", StringComparison.Ordinal))
+            {
+                yield return line[6..];
+            }
+        }
+    }
+
+
+    /// <summary>Sends one prompt. 202 accepted, 409 while a turn is running, 400 on an empty prompt.</summary>
+    /// <param name="prompt">The prompt.</param>
+    /// <param name="cancellationToken">Cancels the post.</param>
+    /// <returns>The status code, so the window can say which refusal it was.</returns>
+    public Task<int> SendTurnAsync(string prompt, CancellationToken cancellationToken) =>
+        PostAsync("api/turn", JsonSerializer.Serialize(new { prompt }), cancellationToken);
+
+    /// <summary>Answers a pending approval: <c>approve</c>, <c>tool</c>, <c>session</c> or <c>deny</c>.</summary>
+    /// <param name="id">The approval the frame named.</param>
+    /// <param name="decision">One of the four words the page sends.</param>
+    /// <param name="cancellationToken">Cancels the post.</param>
+    /// <returns>204 when it was still waiting, 409 when it was not.</returns>
+    public Task<int> AnswerAsync(long id, string decision, CancellationToken cancellationToken) =>
+        PostAsync("api/approval", JsonSerializer.Serialize(new { id, decision }), cancellationToken);
+
+    /// <summary>Switches the approval mode or the plan/act mode.</summary>
+    /// <param name="key">Either <c>approval</c> or <c>mode</c>.</param>
+    /// <param name="value">The word to set it to.</param>
+    /// <param name="cancellationToken">Cancels the post.</param>
+    /// <returns>204 when it was applied.</returns>
+    public Task<int> SettingsAsync(string key, string value, CancellationToken cancellationToken) =>
+        PostAsync(
+            "api/settings",
+            key == "mode"
+                ? JsonSerializer.Serialize(new { mode = value })
+                : JsonSerializer.Serialize(new { approval = value }),
+            cancellationToken);
+
+    /// <inheritdoc />
+    public void Dispose() => http.Dispose();
+
+    private async Task<int> PostAsync(string path, string json, CancellationToken cancellationToken)
+    {
+        using var content = new StringContent(json, Encoding.UTF8, "application/json");
+        using var response = await http.PostAsync(path, content, cancellationToken).ConfigureAwait(false);
+        return (int)response.StatusCode;
+    }
+
+    private static string? Text(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static long Number(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.TryGetInt64(out var number) ? number : 0;
+}
+
+/// <summary>What the status bar says about the session.</summary>
+/// <param name="Model">The model id, as the agent reports it.</param>
+/// <param name="Approval">The approval mode: readonly, ask or allow.</param>
+/// <param name="Mode">The plan/act mode.</param>
+/// <param name="TokensSpent">Tokens spent so far.</param>
+/// <param name="Ceiling">The ceiling those tokens are measured against, or zero when there is none.</param>
+internal sealed record SessionState(string Model, string Approval, string Mode, long TokensSpent, long Ceiling)
+{
+    /// <summary>The one line the window's header shows.</summary>
+    /// <returns>The model, the two modes and the spend.</returns>
+    public string Describe() => Ceiling > 0
+        ? $"{Model}   ·   {Mode}   ·   {Approval}   ·   {TokensSpent:N0} / {Ceiling:N0} tokens"
+        : $"{Model}   ·   {Mode}   ·   {Approval}   ·   {TokensSpent:N0} tokens";
+}
