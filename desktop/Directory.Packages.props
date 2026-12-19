@@ -28,6 +28,10 @@
     <PackageVersion Include="SkiaSharp.NativeAssets.Win32" Version="2.88.9" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="2.88.9" />
     <PackageVersion Include="SkiaSharp.NativeAssets.macOS" Version="2.88.9" />
+
+    <!-- The test stack, at the versions the tool's own suite uses: xunit.v3 names the MTP it hosts. -->
+    <PackageVersion Include="xunit.v3" Version="4.0.2" />
+    <PackageVersion Include="Microsoft.Testing.Platform" Version="2.5.1" />
   </ItemGroup>
 
 </Project>

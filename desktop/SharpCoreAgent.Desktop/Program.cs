@@ -25,6 +25,11 @@ internal static class Program
         Startup.Binary = agent;
         Startup.Refusal = error;
 
+        if (error is null)
+        {
+            WorkspaceStore.Write(WorkspaceStore.DefaultPath, workspace);
+        }
+
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         return error is null ? 0 : 2;
     }
@@ -80,7 +85,7 @@ internal static class Program
             workspace = argument;
         }
 
-        workspace ??= Directory.GetCurrentDirectory();
+        workspace ??= WorkspaceStore.Read(WorkspaceStore.DefaultPath) ?? Directory.GetCurrentDirectory();
 
         if (!Directory.Exists(workspace))
         {

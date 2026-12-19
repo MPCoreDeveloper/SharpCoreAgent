@@ -1,7 +1,7 @@
 # Feature Specification: Desktop shell
 
 **Feature**: `069-desktop-shell`
-**Status**: phase A implemented 2026-12-19; phases B and C specified, not built
+**Status**: phase A implemented 2026-12-19; phase B partly implemented 2026-12-19 (last workspace, mode switches) with tray and notifications still open; phase C specified, not built
 
 ## What ships (phase A)
 
@@ -52,9 +52,12 @@
 
 - **A (this round, done)**: one window per workspace, native transcript, approvals, composer, status line, and the
   whole chat surface that already existed — streaming, tool calls, `/` commands — with a frame instead of a tab.
-- **B (not built)**: tray icon, OS notifications when a turn finishes while the window is hidden, "open last
-  workspace" at launch, a second window per workspace, and the plan/act and approval-mode switches in the header
-  (`POST /api/settings` is already wired in the client).
+- **B (partly built)**: **landed** — "open last workspace" at launch (one line in the per-user data folder,
+  `WorkspaceStore`, with six cases) and the plan/act and approval-mode switches in the header, which cycle
+  through `POST /api/settings` and re-read `GET /api/state` so the button label is the state rather than what it
+  was built with. **Still open** — a tray icon, OS notifications when a turn finishes while the window is hidden,
+  and a second window per workspace. Tray and notifications are the two that need a platform surface per OS, and
+  they are worth doing deliberately rather than as a checkbox.
 - **C (not built)**: one host process with several sessions, reading P5's hub (`066-web-surface`) instead of one
   child per window. C cannot start before that hub exists, which is why A wraps `serve` rather than waiting: the
   alternative was no window until P5 lands.
@@ -101,8 +104,17 @@ a promise and became a file.
   here rather than from a blank page: the Skia native mismatch above, and `JsonElement.TryGetInt64` **throwing**
   on `"files":[]` — a `report` frame sends arrays — which ended the event stream silently until FR-005's render
   net turned it into a visible line. The fix is `ValueKind`-first, and the net stays.
-- **The host still has no test project.** Its logic is argument reading, a child's lifecycle, one HTTP/SSE client
-  and a JSON-to-widget mapping; the refusals are covered by the five cases above, and the rest by the UI
-  Automation runs. The two runtime defects are the argument for closing that gap next - a small test project over
-  the frame mapping, which needs no window and therefore no display - and this round says so rather than implying
-  coverage it has not got.
+- **The frame mapping has tests, and the tests earn their keep.** `desktop/SharpCoreAgent.Desktop.Tests` is a
+  second project in the host's solution: **19 cases**, thirteen over `TranscriptFrames` and six over
+  `WorkspaceStore`, run with `dotnet test desktop/SharpCoreAgent.Desktop.Tests` in about a second and requiring no
+  display because nothing in them creates a window. The `report`-with-arrays case was proved to be a real guard
+  rather than a decoration: putting `TryGetInt64` back made it fail with the exact
+  `InvalidOperationException` that ended the live stream, and restoring the `ValueKind` switch made it pass.
+- Phase B's two landed pieces, read back through UI Automation: the host started with **no workspace argument**
+  opened `D:\repos\MPCoreDeveloper\SharpAgent` from the store, and its header carried `mode: act` /
+  `approval: ask`; one click on each produced `plan · allow` in the header and `mode: plan` / `approval: allow` on
+  the buttons. The automation names follow the state on purpose - a harness that reads "act" while the header says
+  "plan" is a harness that lies.
+- **Not claimed**: tray icon, OS notifications and a second window per workspace are phase B's remainder, and no
+  Linux or macOS run has happened yet. The host is `net11.0` with no Windows-only API, which is the strongest
+  statement this machine can make.

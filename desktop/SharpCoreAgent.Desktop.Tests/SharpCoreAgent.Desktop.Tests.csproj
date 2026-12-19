@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The desktop host's tests: the frame mapping and nothing that needs a display.
+
+    It references the host project, which means Avalonia travels into this output folder - but no test in here
+    creates a window, because the whole point of TranscriptFrames being its own type is that the JSON-to-text
+    decision is testable without one. `dotnet test desktop/SharpCoreAgent.Desktop.Tests` is the command;
+    the tool's own suite never sees this project, exactly as it never sees the host.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <WarningsAsErrors>nullable</WarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Test names are documentation; CS1591 on every helper would be noise. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SharpCoreAgent.Desktop\SharpCoreAgent.Desktop.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- xUnit v3 on Microsoft.Testing.Platform, the same pairing the tool's suite uses. -->
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.Testing.Platform" />
+  </ItemGroup>
+
+</Project>

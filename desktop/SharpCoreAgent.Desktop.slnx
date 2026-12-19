@@ -8,6 +8,7 @@
   -->
   <Folder Name="/desktop/">
     <Project Path="SharpCoreAgent.Desktop/SharpCoreAgent.Desktop.csproj" />
+    <Project Path="SharpCoreAgent.Desktop.Tests/SharpCoreAgent.Desktop.Tests.csproj" />
   </Folder>
 
 </Solution>

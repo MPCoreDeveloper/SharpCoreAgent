@@ -30,5 +30,10 @@
     <PackageReference Include="Avalonia.Themes.Fluent" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The frame mapping is internal and tested from its own project; nothing else is visible. -->
+    <InternalsVisibleTo Include="SharpCoreAgent.Desktop.Tests" />
+  </ItemGroup>
+
 </Project>
 

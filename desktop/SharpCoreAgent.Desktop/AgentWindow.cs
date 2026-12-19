@@ -48,9 +48,13 @@ internal sealed class AgentWindow : Window
     private ChatClient? client;
     private AgentProcess? agent;
     private string endpoint = string.Empty;
+    private string mode = "act";
+    private string approval = "ask";
     private TextBlock? assistant;
     private TextBlock? thinking;
     private long? pendingApproval;
+    private Button modeButton = new();
+    private Button approvalButton = new();
 
     /// <summary>Shows <paramref name="workspace"/> and starts the agent under it, unless the launch was refused.</summary>
     /// <param name="workspace">The directory the agent runs in.</param>
@@ -119,13 +123,14 @@ internal sealed class AgentWindow : Window
             Padding = new Thickness(14, 8),
             Child = new StackPanel
             {
-                Spacing = 2,
+                Spacing = 4,
                 Children =
                 {
                     new TextBlock { Text = workspace, Foreground = Ink, FontSize = 14 },
                     refusal is null
                         ? stateText
                         : new TextBlock { Text = refusal, Foreground = Warn, TextWrapping = TextWrapping.Wrap },
+                    refusal is null ? ModeRow() : new StackPanel(),
                 },
             },
         };
@@ -198,6 +203,41 @@ internal sealed class AgentWindow : Window
         return root;
     }
 
+    /// <summary>The two switches the header carries, which are the two settings <c>serve</c> exposes.</summary>
+    /// <returns>The row, with both buttons disabled until the agent is up.</returns>
+    private Control ModeRow()
+    {
+        modeButton = Toggle("act", "plan or act: switches what the next turn may do", () => _ = CycleAsync("mode"));
+        approvalButton = Toggle("ask", "readonly, ask or allow: switches what a turn may do without asking", () => _ = CycleAsync("approval"));
+
+        modeButton.IsEnabled = false;
+        approvalButton.IsEnabled = false;
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        row.Children.Add(modeButton);
+        row.Children.Add(approvalButton);
+        return row;
+    }
+
+    private Button Toggle(string label, string tip, Action click)
+    {
+        var button = new Button
+        {
+            Content = label,
+            Foreground = Ink,
+            Background = Page,
+            BorderBrush = Rule,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(10, 2),
+            FontSize = 12,
+        };
+
+        Avalonia.Automation.AutomationProperties.SetHelpText(button, tip);
+        button.Click += (_, _) => click();
+        return button;
+    }
+
     private Control DecisionRow()
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -249,6 +289,8 @@ internal sealed class AgentWindow : Window
 
         composer.Watermark = "Ask sharpcoreagent to change the code. Enter sends, Shift+Enter is a new line.";
         composer.IsEnabled = true;
+        modeButton.IsEnabled = true;
+        approvalButton.IsEnabled = true;
         composer.Focus();
     }
 
@@ -262,12 +304,57 @@ internal sealed class AgentWindow : Window
         try
         {
             var state = await client.StateAsync(lifetime.Token);
-            await Dispatcher.UIThread.InvokeAsync(
-                () => stateText.Text = endpoint.Length == 0 ? state.Describe() : $"{endpoint}   ·   {state.Describe()}");
+            await Dispatcher.UIThread.InvokeAsync(() => ApplyState(state));
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
         {
             // The state line is a convenience; failing to read it must not hide the transcript.
+        }
+    }
+
+    private void ApplyState(SessionState state)
+    {
+        mode = state.Mode;
+        approval = state.Approval;
+        stateText.Text = endpoint.Length == 0 ? state.Describe() : $"{endpoint}   ·   {state.Describe()}";
+        modeButton.Content = mode;
+        approvalButton.Content = approval;
+
+        // The automation name follows the state, not the label the button was built with: a harness that reads
+        // "act" while the header says "plan" is a harness that lies.
+        Avalonia.Automation.AutomationProperties.SetName(modeButton, $"mode: {mode}");
+        Avalonia.Automation.AutomationProperties.SetName(approvalButton, $"approval: {approval}");
+    }
+
+    /// <summary>Cycles one of the two settings, then re-reads the state so the header shows what the agent did.</summary>
+    /// <param name="key">Either <c>mode</c> or <c>approval</c>.</param>
+    private async Task CycleAsync(string key)
+    {
+        if (client is null)
+        {
+            return;
+        }
+
+        var next = key == "mode"
+            ? mode == "act" ? "plan" : "act"
+            : approval switch { "readonly" => "ask", "ask" => "allow", _ => "readonly" };
+
+        try
+        {
+            if (await client.SettingsAsync(key, next, lifetime.Token) == 204)
+            {
+                await RefreshStateAsync();
+                return;
+            }
+
+            Notice($"the agent refused the {key} change to '{next}'", Bad);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            if (!lifetime.IsCancellationRequested)
+            {
+                Notice("could not reach the agent: " + ex.Message, Bad);
+            }
         }
     }
 
@@ -308,90 +395,74 @@ internal sealed class AgentWindow : Window
 
     private void Apply(string frame)
     {
-        JsonDocument document;
-        try
+        foreach (var row in TranscriptFrames.Read(frame))
         {
-            document = JsonDocument.Parse(frame);
-        }
-        catch (JsonException)
-        {
-            Add(frame, Dim);
-            return;
-        }
-
-        using (document)
-        {
-            var root = document.RootElement;
-            switch (String(root, "type") ?? "?")
+            switch (row.Kind)
             {
-                case "turn_started":
+                case RowKind.TurnStarted:
                     assistant = null;
                     thinking = null;
-                    Notice($"turn - {String(root, "model") ?? "?"}", Dim);
+                    Notice($"turn - {row.Text}", Dim);
                     break;
 
-                case "thinking_delta":
+                case RowKind.Thinking:
                     thinking ??= Add(string.Empty, Dim, italic: true);
-                    thinking.Text += String(root, "text");
+                    thinking.Text += row.Text;
                     ScrollToEnd();
                     break;
 
-                case "text_delta":
+                case RowKind.Assistant:
                     assistant ??= Add(string.Empty, Ink);
-                    assistant.Text += String(root, "text");
+                    assistant.Text += row.Text;
                     ScrollToEnd();
                     break;
 
-                case "tool_started":
-                    Add($"* {String(root, "tool")} {Arguments(root)}", Accent, Mono);
-                    toolOutput[String(root, "callId") ?? string.Empty] = Add(string.Empty, Dim, Mono);
+                case RowKind.Tool:
+                    Add(row.Text, Accent, Mono);
+                    toolOutput[row.CallId ?? string.Empty] = Add(string.Empty, Dim, Mono);
                     break;
 
-                case "tool_output":
-                    if (toolOutput.TryGetValue(String(root, "callId") ?? string.Empty, out var target))
+                case RowKind.ToolOutput:
+                    if (toolOutput.TryGetValue(row.CallId ?? string.Empty, out var target))
                     {
-                        target.Text += String(root, "text");
+                        target.Text += row.Text;
                         ScrollToEnd();
                     }
 
                     break;
 
-                case "tool_finished":
-                    Add($"  {(IsTrue(root, "ok") ? "ok" : "failed")} - {String(root, "summary")}", IsTrue(root, "ok") ? Good : Bad, Mono);
+                case RowKind.ToolSucceeded:
+                    Add(row.Text, Good, Mono);
                     break;
 
-                case "notice":
-                    Notice(String(root, "message") ?? string.Empty, Dim);
+                case RowKind.ToolFailed:
+                    Add(row.Text, Bad, Mono);
                     break;
 
-                case "error":
-                    Notice(String(root, "message") ?? "error", Bad);
-                    break;
-
-                case "report":
-                    Add(Report(root), Good);
+                case RowKind.Report:
+                    Add(row.Text, Good);
                     noticeText.Text = string.Empty;
                     _ = RefreshStateAsync();
                     break;
 
-                case "approval_requested":
-                    ShowApproval(root);
+                case RowKind.Notice:
+                    Notice(row.Text, Dim);
                     break;
 
-                case "approval_resolved":
-                    HideApproval(String(root, "decision") ?? "answered");
+                case RowKind.Error:
+                    Notice(row.Text, Bad);
                     break;
 
-                case "fallback":
-                    Notice($"fallback: {String(root, "from")} -> {String(root, "to")} ({String(root, "reason")})", Warn);
+                case RowKind.Warning:
+                    Notice(row.Text, Warn);
                     break;
 
-                case "context_compacted":
-                    Notice($"context compacted: {Number(root, "dropped")} dropped, {Number(root, "kept")} kept", Dim);
+                case RowKind.ApprovalRequested:
+                    ShowApproval(row);
                     break;
 
-                default:
-                    Add(frame, Dim);
+                case RowKind.ApprovalResolved:
+                    HideApproval(row.Text);
                     break;
             }
         }
@@ -476,14 +547,12 @@ internal sealed class AgentWindow : Window
         _ = SendAsync();
     }
 
-    private void ShowApproval(JsonElement root)
+    private void ShowApproval(FrameRow row)
     {
-        pendingApproval = root.TryGetProperty("id", out var id) && id.TryGetInt64(out var value) ? value : 0;
-        approvalText.Text = $"allow {String(root, "tool")}?   {String(root, "summary")}";
-
-        var preview = String(root, "preview");
-        approvalPreview.Text = preview ?? string.Empty;
-        approvalPreview.IsVisible = !string.IsNullOrEmpty(preview);
+        pendingApproval = row.ApprovalId;
+        approvalText.Text = row.Text;
+        approvalPreview.Text = row.Preview ?? string.Empty;
+        approvalPreview.IsVisible = !string.IsNullOrEmpty(row.Preview);
         approvalPanel.IsVisible = true;
         ScrollToEnd();
     }
@@ -542,38 +611,4 @@ internal sealed class AgentWindow : Window
         noticeText.Text = text;
         noticeText.Foreground = brush;
     }
-
-    private static string? String(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-
-    private static long Number(JsonElement root, string name)
-    {
-        if (!root.TryGetProperty(name, out var value))
-        {
-            return 0;
-        }
-
-        // JsonElement.TryGetInt64 throws on anything that is not a number - a `report` frame sends `files` and
-        // `commands` as arrays - so the kind is checked before the conversion, not after it.
-        return value.ValueKind switch
-        {
-            JsonValueKind.Number => value.TryGetInt64(out var number) ? number : 0,
-            JsonValueKind.Array => value.GetArrayLength(),
-            JsonValueKind.String => long.TryParse(value.GetString(), CultureInfo.InvariantCulture, out var parsed) ? parsed : 0,
-            _ => 0,
-        };
-    }
-
-    private static bool IsTrue(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
-
-    private static string Arguments(JsonElement root) =>
-        root.TryGetProperty("arguments", out var value)
-            ? (value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : value.GetRawText())
-            : string.Empty;
-
-    private static string Report(JsonElement root) =>
-        string.Create(
-            CultureInfo.InvariantCulture,
-            $"done: {String(root, "outcome") ?? "?"} - {Number(root, "iterations")} iteration(s), {Number(root, "inputTokens"):N0} in / {Number(root, "outputTokens"):N0} out, {Number(root, "files")} file(s), {Number(root, "commands")} command(s)");
 }
