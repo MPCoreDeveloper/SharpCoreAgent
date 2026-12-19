@@ -14,6 +14,7 @@ namespace SharpCoreAgent.Tests.Cli;
 /// The loop's terminal edges, moved out of <c>ChatCommand</c> in T049's seventh pass. Each case feeds its own
 /// reader and writer, so a prompt, a cancellation and a failed save are readable without a process global.
 /// </summary>
+[Collection(CliConsole.Name)]
 public sealed class ConsoleLoopTests
 {
     [Fact]

@@ -13,6 +13,7 @@ namespace SharpCoreAgent.Tests.Cli;
 /// Regenerate with <c>SHARPCOREAGENT_UPDATE_FIXTURES=1</c> and read the diff before committing it: a fixture
 /// that updates itself silently is a test that agrees with whatever the code does.
 /// </remarks>
+[Collection(CliConsole.Name)]
 public sealed class DemoTranscriptFixturesTests
 {
     public static TheoryData<string, string, string> Scenarios() =>

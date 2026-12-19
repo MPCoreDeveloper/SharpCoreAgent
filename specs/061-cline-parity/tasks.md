@@ -246,11 +246,29 @@ what the architecture tests police for the rest of the program.
       **As built**: `ISyntaxHighlighter` + `RegexSyntaxHighlighter` (a deterministic scanner with
       `[GeneratedRegex]` for identifiers and numbers, keyword sets per language, XML tag/attribute/value
       splitting, diff line colours) and `Detect` for fence tags. Every line comes back whole — asserted.
-- [ ] **T031a** [P] Optional `RoslynSyntaxHighlighter` behind the same interface, registered only when the
+- [x] **T031a** [P] Optional `RoslynSyntaxHighlighter` behind the same interface, registered only when the
       C# adapter is present; a test proves the regex one is the default and that a failure to load Roslyn
       degrades to it instead of failing the frame (LSP: both satisfy the contract).
       *Deferred to Phase 8*: the adapter is a registration decision (startup cost, adapter availability) and
-      Phase 8 is where the composition root learns to choose between two implementations.
+      Phase 8 is where the composition root learns to choose between two implementations. **Built, and the
+      deferral paid for itself.** `SharpCoreAgent.Languages.CSharp` gains `RoslynClassifier`: Roslyn's own
+      lexer over one line, no compilation and no semantic model, because a transcript shows fragments and a
+      classifier that needed a project would be unavailable exactly when it is needed. It classifies keywords,
+      literals, numbers, comments, calls and punctuation, covers every character of the line, and answers
+      `false` instead of throwing. `Cli/Tui/RoslynSyntaxHighlighter` is the adapter: C# goes to the lexer, every
+      other language goes straight to the regex scanner (asking Roslyn about JSON would produce confident
+      nonsense), and one failure — a classifier that returns null or throws — degrades the highlighter for the
+      rest of the session rather than retrying on every line of a block. `SyntaxHighlighters.Choose(adapter)`
+      is the registration decision, and `MarkdownRenderer` now defaults to it instead of constructing the
+      scanner directly. **No new project reference was needed**: `Cli` → `DependencyInjection` → `Languages.CSharp`
+      already flows transitively, so the composition root could see the adapter without the graph changing.
+      Eight cases on the classifier (`RoslynClassifierTests`) and eight on the adapter and registration
+      (`RoslynSyntaxHighlighterTests`), including the two degradations. **What it does not do**: `Type` and
+      `Property` stay uncoloured, because a lexer cannot tell a type name from a local and guessing would
+      colour a variable the way a type is coloured; those two tokens wait for a model-based highlighter.
+      Building it also exposed that `DemoTranscriptFixturesTests`, `PlainSurfaceTests` and `ConsoleLoopTests`
+      touched process-global state without joining the `cli-console` collection — one of them failed in the
+      full suite while passing alone, which is exactly what that collection exists to prevent.
 - [x] **T032** `Cli/Tui/DiffRenderer.cs`: parse `Domain.Text.UnifiedDiff` output into numbered rows
       with tinted backgrounds, `+`/`-` signs, hunk headers, and the 200-row collapse with a `Ctrl+O`
       expansion. **As built**: `DiffRenderer` (hunk-aware new-line numbers, added/removed surfaces from the

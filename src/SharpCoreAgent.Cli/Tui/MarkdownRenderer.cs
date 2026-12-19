@@ -18,7 +18,8 @@ public sealed class MarkdownRenderer
     /// </summary>
     /// <param name="highlighter">The code highlighter; <see cref="RegexSyntaxHighlighter"/> when null.</param>
     public MarkdownRenderer(ISyntaxHighlighter? highlighter = null) =>
-        _highlighter = highlighter ?? new RegexSyntaxHighlighter();
+        // Roslyn when this build can reach it, the scanner otherwise: the renderer cannot tell them apart.
+        _highlighter = highlighter ?? SyntaxHighlighters.Default;
 
     /// <summary>
     /// Renders markdown.

@@ -11,6 +11,7 @@ namespace SharpCoreAgent.Tests.Cli;
 /// The plain surface end to end over events: a settled item is printed once, in order, without colour — and a
 /// tool that is still running holds the queue instead of letting later items overtake it.
 /// </summary>
+[Collection(CliConsole.Name)]
 public sealed class PlainSurfaceTests
 {
     [Fact]
