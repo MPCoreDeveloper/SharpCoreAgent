@@ -1,7 +1,7 @@
 # Feature Specification: Cline parity — the look, the feel, the capabilities
 
 **Feature**: `061-cline-parity`
-**Status**: in progress - specified 2026-12-16, P0 landing in phases from `964baf1` (see `tasks.md` for the 78 tasks and which are still open; the Evidence section at the end states what is verified and what is not)
+**Status**: implemented 2026-12-19 - specified 2026-12-16, P0 landed in phases from `964baf1` through the T055 close (see `tasks.md` for the 78 tasks — all closed, one of them by decision — and the Evidence section at the end for what is verified and what this round deliberately leaves to P1–P8)
 **Input**: `D:\cline-main` (the Cline monorepo, Apache-2.0), read on 2026-12-16, and the repository owner's
 request: keep the look & feel and the capability set of today's Cline, but build it as modern C#
 (`net11.0`, C# 15) in SharpCoreAgent, with DeepSeek as the default provider.
@@ -554,4 +554,40 @@ These are requirements, not aspirations: each one names the test that fails when
 - **A12 (language floor)**: decided 2026-12-16. `net11.0` + C# 15 at the level `src/Directory.Build.props`
   pins is the floor, verified on SDK 11.0.101 (`LangVersion=15` builds; the repo reports `preview`). A
   later `net12.0`/C# 16 is an upgrade of the same product, not an amendment.
+
+
+## Evidence
+
+Written when the round closed, and narrow on purpose: what exists, what was measured, and what is not here.
+
+**What ships.** The presenter (`Application/Transcript`: `TranscriptBuilder` folding one item per delta and
+merging on flush, `SessionStatus`, a 2 000-item cap trimmed on `TurnFinished`), a terminal surface that owns the
+alternate screen (`Tui/`: `Screen`, `Renderer`, `MarkdownRenderer`, `DiffRenderer`, `Composer`, `Dialogs`,
+`TuiShell`, `TuiChatLoop`), three palettes resolved through `ThemeCatalog` and quantised for 16-colour,
+256-colour and truecolour terminals, and three machine surfaces beside the screen: `--plain`, `--json` and the
+scripted console. Roslyn supplies syntax colour through `RoslynClassifier` + `RoslynSyntaxHighlighter` (lexer
+only — a transcript holds fragments, not compilations — and one failure degrades the session to
+`RegexSyntaxHighlighter` rather than failing it).
+
+**Measured on the binary the Release build produced** (2026-12-19): repaint **0.36 ms per frame** at 200×50
+(sixty frames after a warm-up; the harness asserts a 100 ms ceiling against a 16 ms design target); keystroke
+echo asserted as the bound it is — one `TuiChatCommand.Idle` poll (15 ms) plus a frame, under 30 ms; startup
+**121–148 ms warm and 248 ms on the first launch** against a 150 ms target; transcript retention
+**850 808 bytes across the 2 000 items** a 100 000-token run leaves behind. `StartupBudgetTests` asserts a loose
+3 s ceiling on purpose: it exists for the pathological regression (an index, a credential or a socket opened
+before the banner prints), not for a busy machine.
+
+**Verified.** Release build at 0 warnings and 0 errors; suite **2 438 total, 2 435 passed, 3 deliberate skips,
+0 failed**; product line coverage **85,19 %** (26 216/30 774) against the 84,0 floor, with changed files held to
+90 % or their recorded floor by `eng/coverage-check.ps1`; `ArchitectureTests` and `LanguageConventionTests`
+green, so the layering, the `Console` allow-list and the language floor are enforced by the build rather than by
+review.
+
+**Not claimed.** No manual sweep across Windows Terminal, conhost and the VS Code terminal: T053 turned that
+matrix into layout invariants — `TerminalMatrixTests` asserts frame height and cell width for four sizes, a
+resize storm, a 30-column window, CJK, emoji and a 600-line hunk — because byte-goldens across terminals would
+pin a font and a platform rather than the renderer. Memory is bounded structurally, not profiled. And the round
+stops where the roadmap says it stops: `@`-mentions, rules and skills, checkpoints with restore, history/fork,
+the web SPA with its hub, hooks and connectors, `ask_question`/`attempt_completion`, and the desktop host are
+P1–P8 — the last of them specified separately, in `069-desktop-shell`.
 

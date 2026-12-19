@@ -26,7 +26,7 @@ public sealed class MarkdownBlocksTests
     {
         var lines = Render("---");
 
-        var rule = Assert.Single(lines.Where(line => line.Spans.Count == 1 && line.Spans[0].Text.Length == 40));
+        var rule = Assert.Single(lines, line => line.Spans.Count == 1 && line.Spans[0].Text.Length == 40);
         Assert.Equal(Theme.Accents.Muted, rule.Spans[0].Foreground);
     }
 

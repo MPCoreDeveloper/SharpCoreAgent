@@ -102,6 +102,23 @@ public sealed class TuiShell
     /// <returns>What the surface should do next.</returns>
     public async ValueTask<ShellAction> HandleAsync(TerminalKey key, CancellationToken cancellationToken)
     {
+        // Ctrl+C is the one key no dialog may swallow. An approval refuses Esc by design, so a modal that also
+        // ate Ctrl+C would trap the developer in a dialog while a turn held the terminal; aborting it answers
+        // every open dialog with "no" and stops the turn, which is what the key means everywhere else.
+        if (_keys.Resolve(key) == TuiCommand.Abort)
+        {
+            foreach (var dialog in Dialogs.Dialogs.ToArray())
+            {
+                if (!dialog.IsClosed)
+                {
+                    dialog.Cancel();
+                }
+            }
+
+            Dialogs.Prune();
+            return Abort();
+        }
+
         // A dialog owns the keyboard outright; the composer behind it must not see the character that
         // answers a question.
         if (Dialogs.Handle(key))

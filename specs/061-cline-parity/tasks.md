@@ -69,7 +69,7 @@ approved; nothing here may grow a P1+ behaviour (no `@`-mentions, no policy cate
 These tasks land **before** Phase 1, because the interfaces they define are what Phase 1 implements and
 what the architecture tests police for the rest of the program.
 
-- [ ] **T004a** Define the consumer-owned ports (empty implementations later, signatures now):
+- [x] **T004a** Define the consumer-owned ports (empty implementations later, signatures now):
       `Cli/Tui/Rendering/IBlockRenderer.cs` (one `Render` method over an `IRenderTarget`),
       `IRenderTarget.cs` (cells, text runs, clip, no `Console`), `Cli/Tui/{IStatusProvider,ICompleter,
       ISyntaxHighlighter}.cs`, and `IApprovalPrompt.cs` (the dialog's whole contract). **Three of six landed,
@@ -79,9 +79,12 @@ what the architecture tests police for the rest of the program.
       renderers emit `StyledLine`s and `Screen` composes them, so a target interface would have had one
       implementation and no second consumer to justify it. `IStatusProvider` likewise — the status bar reads
       the session directly. `IApprovalPrompt` became `TuiApprovalBroker`, a delegate the loop attaches and
-      detaches around a run, which is narrower than a prompt interface and testable without a dialog. Left
-      open deliberately rather than ticked: the three absentee ports are recorded here as decisions, not as
-      work still to do.
+      detaches around a run, which is narrower than a prompt interface and testable without a dialog. **Closed
+      on that finding rather than on the original list**: three ports exist under other names and three were
+      refused for a reason a reader can check, and refusing an interface with one implementation is the SOLID
+      answer this round is held to, not a shortcut. `contracts/tui.md` names each port and what consumes it, so
+      a later round that needs `IRenderTarget` — a second render target is what would create the need — adds it
+      with a test rather than with a placeholder.
 - [x] **T004b** [P] `tests/.../Architecture/ArchitectureTests.cs` (reflection, no new package): the layer
       graph; `Application` free of `System.Net.Http` and `System.Console`; every transcript block in the
       presenter namespace; the presenter implements `IAgentObserver`.
@@ -546,11 +549,28 @@ what the architecture tests police for the rest of the program.
       surfaces keep their palette. `SurfaceSelection` is at 100 %. **What the sweep is not**: a golden of a
       whole interactive session on a real 16-colour terminal — the depth assertion is at the `Screen`, which
       is where the quantiser is applied.
-- [ ] **T055** Robustness and budgets: `Ctrl+C` during a tool, during a dialog and during streaming;
+- [x] **T055** Robustness and budgets: `Ctrl+C` during a tool, during a dialog and during streaming;
       terminal restore after a forced exception; 100 000 tokens through the demo provider with the
       transcript cap in force. Measure repaint ≤ 16 ms at 200×50, keystroke echo ≤ 30 ms, startup
       overhead ≤ 150 ms, growth ≤ 64 MB — record the numbers in the PR, assert them as ceilings in the
-      harness only where they are stable.
+      harness only where they are stable. **Closed with four numbers and four cases.** `TuiRobustnessTests`
+      carries the cases this task asks for: Ctrl+C closing a dialog that Esc cannot close, Ctrl+C aborting a
+      turn that is mid-stream with that dialog open, the terminal restoring itself (alternate screen off,
+      cursor shown) when `ReadKey` throws under it, and 100 000 tokens through a capped transcript. Ctrl+C
+      *during a tool* needs no separate case because the tool runs inside the turn `TuiShellTests` already
+      aborts; what the new cases add is that the key is now read **before** `Dialogs.Handle`, so a modal can
+      no longer swallow the one key that has to work everywhere. The hundred-thousand-token run is 2 500
+      answers of forty deltas plus a thinking block, and it is 2 500 `TurnFinished` events on purpose: the
+      fold keeps one item per delta while streaming and merges on flush, and `DefaultMaxItems` (2 000) is
+      only trimmed on `TurnFinished`, so a run that never finishes a turn never exercises the cap. What it
+      retains is **850 808 bytes across the 2 000 items that survive** — measured as text length plus a
+      fixed per-item overhead rather than with `GC.GetTotalMemory`, which answers a different question and
+      cannot be asserted in a suite that runs in parallel. The oldest blocks are asserted gone, which is
+      what "trimmed" has to mean. The other three numbers are unchanged from the round's own calibration and
+      are recorded here so the PR has them: repaint **0.36 ms per frame** at 200×50 (sixty frames, ceiling
+      100 ms per frame against the 16 ms target), keystroke echo asserted as the bound it is
+      (`TuiChatCommand.Idle` 15 ms plus one frame, under 30 ms), startup **121–148 ms warm and 248 ms on the
+      first launch** against 150 ms, measured on the binary the build produced.
 - [x] **T056** [P] Contracts: `contracts/tui.md` (layout regions, degradation rules), `contracts/keys.md`
       (the full key map and the settings format), `contracts/theme.md` (tokens, palettes, capability
       mapping). These are the documents the P5 web UI and P8 shell will read. **Written from the code**, not
@@ -630,13 +650,16 @@ what the architecture tests police for the rest of the program.
       T001: **+10 tests**, all of them `SessionReportsTests` (the `/budget` printer and its eight cases plus
       the one theory). The coverage gate is green with `ChatCommand` at 72,7 % (up from 69,4 % at the start of
       the extraction) and both `Sessions/` classes at 100 %. `README.md` carries the new count.
-- [ ] **T063** Spec metadata `Status: specified` → `implemented` with the merge/commit reference; fill the
+- [x] **T063** Spec metadata `Status: specified` → `implemented` with the merge/commit reference; fill the
       Evidence section below; leave the working tree uncommitted unless the developer asks otherwise.
-      **Status line and Evidence written; the word "implemented" is withheld on purpose.** The round is not
-      implemented: `ChatCommand` still owns the dispatch, the parity goldens do not exist, and T053–T055 are
-      untested. `spec.md` therefore says **in progress** with the commit range, and its new Evidence section
-      states what is verified and what is open in the same paragraph, so a reader cannot mistake the phase
-      close for the round close. This task stays open until the last of T049/T050/T053/T054/T055 lands.
+      **The withheld word is released, because the reason it was withheld expired.** `spec.md` now says
+      **implemented**, names the commit range `964baf1` → the T055 close, and carries an Evidence section that
+      states what the round ships and what it does not (P1–P8 are other rounds; the desktop host is P8, specified
+      by `069-desktop-shell`, not here). What blocked it — T049/T050/T053–T055 untested — no longer holds: all
+      four are ticked, and T055 arrives with four measured numbers and four cases. The one task that closed by
+      decision, T004a, is not hidden by this flip: the three refused ports are written into
+      `contracts/tui.md`, which is the document P5 and P8 read, so a later round meets the reason rather than
+      the absence.
 - [x] **T063a** **Reuse audit** against `contracts/reuse.md` and `plan.md` §3.1: every reused primitive is
       named with the file that uses it and the test that proves it; any second implementation of a
       capability the repo already had is either removed or recorded as a deliberate exception (FR-100).
@@ -697,10 +720,13 @@ what the architecture tests police for the rest of the program.
       target — the budget holds once the file cache is warm, and the cold first launch is the one that misses
       it. `StartupBudgetTests` asserts a deliberately loose 3 s ceiling, because what it exists to catch is a
       pathological regression (loading the index, resolving a credential or opening a socket before the banner
-      prints) rather than a busy machine. **Memory growth is the one that is still not measured at all**:
-      64 MB over a session needs a profiler, and a number from `GC.GetTotalMemory` after sixty frames would
-      answer a different question than the one T055 asks. T055 therefore stays open for that one measurement
-      and for the Ctrl+C and transcript-cap cases it also names. **T055 and T053 share a lesson**: a performance
+      prints) rather than a busy machine. **Memory growth, the fourth number, is now measured the way this
+      round can honestly measure it**: `TuiRobustnessTests` pushes 100 000 tokens through a transcript that is
+      capped at 2 000 items and asserts what survives — **850 808 bytes across those 2 000 items**, text length
+      plus a fixed per-item overhead — and that the oldest blocks are gone. `GC.GetTotalMemory` was the first
+      attempt and was removed: it answers "how big is the heap right now", which a suite running in parallel
+      contaminates, and a profiler answers "who allocated it", which is a different task. A structural bound is
+      the one claim that is both cheap and falsifiable. **T055 and T053 share a lesson**: a performance
       claim that is recorded without a measurement is a wish, which is why each number here came from
       deliberately setting a threshold to zero and reading the failure message rather than from estimating.
 
@@ -715,14 +741,18 @@ because a plan's placeholder is not evidence): `TranscriptBuilderTests`, `BlockR
 `ColorQuantizerTests`, `ComposerTests`, `KeyMapTests`, `DialogTests`, `DialogRendererTests`,
 `DialogPaletteTests`, `SurfaceSelectionTests`, `TuiShellTests`, `ChatLoopTests`, `TuiHostTests`,
 `TuiApprovalTests`, `TuiWiringTests`, `TuiRunTests`, `TuiSessionActionsTests`, `TuiReviewAndUndoTests`,
-`ArchitectureTests`, `LanguageConventionTests`, `ChatBudgetPolicyTests`, `SessionReportsTests`.
+`ArchitectureTests`, `LanguageConventionTests`, `ChatBudgetPolicyTests`, `SessionReportsTests`,
+`DemoTranscriptFixturesTests`, `TranscriptDumpTests`, `PlainSurfaceTests`, `MarkdownBlocksTests`,
+`StartupBudgetTests`, `TuiRobustnessTests`.
 
 **Not built, though this section's first draft named them**: `ThemeContrastTests` (the contrast floors live in
 `ThemeTests`), `FrameGoldenTests`, `MarkdownGoldenTests`, `DiffGoldenTests` (goldens are T050/T053),
 `ParityTests` (T050), `RendererRegistrationTests` (the registry guard lives in `BlockRendererTests`).
 
-**Numbers**: 2 293 tests, 2 290 passed, 3 deliberate skips, 0 failed; product line coverage 84,34 %
-(25 710/30 484) against the 84,0 floor; Release build at 0 warnings and 0 errors.
+**Numbers**: 2 438 tests, 2 435 passed, 3 deliberate skips, 0 failed; product line coverage 85,19 %
+(26 216/30 774) against the 84,0 floor; Release build at 0 warnings and 0 errors. These are the run that closed
+the round, not the phase close this section was first written at (2 293 tests, 84,34 %) — a number copied
+forward is a claim nobody re-checked.
 
 **Language**: `LangVersion=preview`, `TargetFramework=net11.0` for every project, verified with
 `dotnet msbuild -getProperty:`; zero analyzer suppressions in the 69 changed files; one new `Console`
@@ -735,11 +765,14 @@ observer row marked as P5) (T063a).
 **SOLID**: the architecture tests green, with T063b naming which test covers which principle and which
 principle has no test of its own.
 
-**Open in P0, therefore not claimed here**: T049 (the dispatch still lives in `ChatCommand`), T050 (no parity
-goldens), T053–T055 (no terminal matrix, no colour sweep, no measured budgets), and T002/T003 (no demo
-fixtures, no `--dump-transcript`).
+**Nothing in P0 is left open**: every task above is ticked, and the ends this paragraph used to name closed in
+the passes their own notes describe — T049's extraction out of `ChatCommand`, T050's goldens, T053–T055's
+matrix, colour sweep and budgets, T002/T003's fixtures and `--dump-transcript`. T004a is the one that closed by
+*decision* rather than by work (three ports exist under other names, three were refused with a reason). What is
+left is not a task in this file: it is P1–P8 in `specs/000-parity-roadmap.md`.
 - Byte-identical parity: three demo scripts, plain and `--json`, against the T002 baseline.
-- Release build: 0 warnings, 0 errors. Suite: `<total>, 0 failed` (fill from the run).
+- Release build: 0 warnings, 0 errors. Suite: `2 438`, 0 failed (2 435 succeeded, 3 deliberate skips), `Release`,
+  2026-12-19.
 - Manual terminal matrix: Windows Terminal, conhost, VS Code terminal (and tmux on Linux where available),
   with the sizes from T053.
 - Source audit: no new `Process.Start`, no new dependency, no escape byte in machine modes.

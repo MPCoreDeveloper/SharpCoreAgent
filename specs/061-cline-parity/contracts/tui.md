@@ -61,3 +61,33 @@ screen, so a script that passes both gets the machine answer.
 - **The transcript is the session.** A surface redraws items folded by `TranscriptBuilder`; it never owns a
   second copy of the conversation, which is what keeps the TUI, the console and the web surface saying the
   same thing.
+
+## The ports a surface implements
+
+A surface does not re-implement the session; it implements these, and the loop knows nothing else.
+
+| Port | Declared in | Implementations today | What it may not do |
+|---|---|---|---|
+| `IBlockRenderer` (+ `BlockRenderer<T>`) | `Tui/BlockRendering.cs` | one per `TranscriptItem` type, held by `BlockRendererRegistry` | touch `Console`, or emit an escape byte |
+| `ISyntaxHighlighter` | `Tui/SyntaxHighlighter.cs` | `RegexSyntaxHighlighter`, `RoslynSyntaxHighlighter` | load a project or compile — it is handed fragments |
+| `ICompleter` | `Tui/Composer.cs` | the mention/slash sources and the key-map source | own state the loop also owns |
+| `ITerminal` | `Tui/ITerminal.cs` | `ConsoleTerminal`, `ScriptedTerminal` (tests) | be reached from a renderer except through `Screen` |
+
+The registry is the guard, not the convention: `BlockRendererRegistry.Validate()` reports an item type with
+zero or two renderers, so a new `TranscriptItem` without a renderer fails in `BlockRendererTests` rather than
+in a review.
+
+Three ports `tasks.md` T004a named were deliberately **not** created, and the reason is worth carrying into P5
+and P8:
+
+- `IRenderTarget` — renderers emit `StyledLine`s and `Screen` composes them. A target interface would have had
+  exactly one implementation and no second consumer, which is the shape this round refuses elsewhere too.
+- `IStatusProvider` — the status bar reads `SessionStatus` directly; a provider would be a pass-through with a
+  test around it.
+- `IApprovalPrompt` — `TuiApprovalBroker` is a delegate the loop attaches and detaches around a run. That is
+  narrower than a prompt interface and testable without a dialog, which is what the approval cases actually
+  exercise.
+
+Each is a refusal with a reason, not a gap. What would create the need is a second consumer — a web surface
+that wants the same `StyledLine`s, or a desktop host that wants its own status widget — and the round that has
+one adds the port with a test, not with a placeholder.
