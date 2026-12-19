@@ -35,5 +35,10 @@
     <InternalsVisibleTo Include="SharpCoreAgent.Desktop.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The tray icon: 32x32, an arrow on the window's own background, drawn with nothing but a circle and a line. -->
+    <AvaloniaResource Include="Assets\tray.png" />
+  </ItemGroup>
+
 </Project>
 

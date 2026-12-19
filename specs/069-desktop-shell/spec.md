@@ -1,7 +1,7 @@
 # Feature Specification: Desktop shell
 
 **Feature**: `069-desktop-shell`
-**Status**: phase A implemented 2026-12-19; phase B partly implemented 2026-12-19 (last workspace, mode switches) with tray and notifications still open; phase C specified, not built
+**Status**: phase A implemented 2026-12-19; phase B implemented 2026-12-19 except a second window per workspace; phase C specified, not built
 
 ## What ships (phase A)
 
@@ -52,12 +52,14 @@
 
 - **A (this round, done)**: one window per workspace, native transcript, approvals, composer, status line, and the
   whole chat surface that already existed — streaming, tool calls, `/` commands — with a frame instead of a tab.
-- **B (partly built)**: **landed** — "open last workspace" at launch (one line in the per-user data folder,
-  `WorkspaceStore`, with six cases) and the plan/act and approval-mode switches in the header, which cycle
-  through `POST /api/settings` and re-read `GET /api/state` so the button label is the state rather than what it
-  was built with. **Still open** — a tray icon, OS notifications when a turn finishes while the window is hidden,
-  and a second window per workspace. Tray and notifications are the two that need a platform surface per OS, and
-  they are worth doing deliberately rather than as a checkbox.
+- **B (landed, one item open)**: "open last workspace" at launch (one line in the per-user data folder,
+  `WorkspaceStore`, six cases); the plan/act and approval-mode switches in the header, cycling through
+  `POST /api/settings` and re-reading `GET /api/state`; a tray icon with **Show window** and **Quit**, whose
+  tooltip carries the last report; and an attention request when a turn finishes while the window is minimised or
+  inactive — the window title gains `· done`, Windows flashes the taskbar button through `FlashWindowEx`, and the
+  tray tooltip says what finished. **Still open**: a second window per workspace, which needs the store to hold a
+  list rather than a line, and OS-native toasts, which this deliberately does not do (a toast needs an AUMID and a
+  registration that a portable folder does not have).
 - **C (not built)**: one host process with several sessions, reading P5's hub (`066-web-surface`) instead of one
   child per window. C cannot start before that hub exists, which is why A wraps `serve` rather than waiting: the
   alternative was no window until P5 lands.
@@ -110,11 +112,18 @@ a promise and became a file.
   display because nothing in them creates a window. The `report`-with-arrays case was proved to be a real guard
   rather than a decoration: putting `TryGetInt64` back made it fail with the exact
   `InvalidOperationException` that ended the live stream, and restoring the `ValueKind` switch made it pass.
-- Phase B's two landed pieces, read back through UI Automation: the host started with **no workspace argument**
-  opened `D:\repos\MPCoreDeveloper\SharpAgent` from the store, and its header carried `mode: act` /
-  `approval: ask`; one click on each produced `plan · allow` in the header and `mode: plan` / `approval: allow` on
-  the buttons. The automation names follow the state on purpose - a harness that reads "act" while the header says
-  "plan" is a harness that lies.
-- **Not claimed**: tray icon, OS notifications and a second window per workspace are phase B's remainder, and no
-  Linux or macOS run has happened yet. The host is `net11.0` with no Windows-only API, which is the strongest
-  statement this machine can make.
+- Phase B's pieces, read back through UI Automation: the host started with **no workspace argument** opened
+  `D:\repos\MPCoreDeveloper\SharpAgent` from the store, and its header carried `mode: act` / `approval: ask`; one
+  click on each produced `plan · allow` in the header and `mode: plan` / `approval: allow` on the buttons (the
+  automation names follow the state on purpose — a harness that reads "act" while the header says "plan" lies).
+  With the window **minimised**, a turn posted to the child's own URL left the title as
+  `sharpcoreagent - SharpAgent · done`, and restoring the window cleared it. A tray icon was created without a
+  complaint; there is no assertion for a shell surface beyond that, and none is claimed.
+- Two more defects came out of running it, both now fixed and both recorded because they are the kind a test
+  cannot reach: the tray's `avares://` authority is the **assembly name** (`sharpcoreagent-desktop`), not the root
+  namespace — the wrong one threw `FileNotFoundException` from the constructor and the window never appeared; and
+  the "nobody is looking" guard had to be `IsActive && WindowState == Normal`, because a minimised window stays the
+  active window of its thread, which is precisely the case the attention request exists for.
+- **Not claimed**: a second window per workspace and OS-native toasts are still open, and no Linux or macOS run has
+  happened yet. The host is `net11.0` with no Windows-only API outside a guarded `FlashWindowEx`, which is the
+  strongest statement this machine can make.

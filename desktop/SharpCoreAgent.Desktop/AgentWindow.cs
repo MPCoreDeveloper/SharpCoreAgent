@@ -33,6 +33,7 @@ internal sealed class AgentWindow : Window
 
     private readonly string workspace;
     private readonly string? binary;
+    private readonly string baseTitle;
     private readonly CancellationTokenSource lifetime = new();
     private readonly StackPanel transcript = new() { Spacing = 4 };
     private readonly ScrollViewer scroll = new();
@@ -47,6 +48,7 @@ internal sealed class AgentWindow : Window
 
     private ChatClient? client;
     private AgentProcess? agent;
+    private TrayIcon? tray;
     private string endpoint = string.Empty;
     private string mode = "act";
     private string approval = "ask";
@@ -66,6 +68,7 @@ internal sealed class AgentWindow : Window
         this.binary = binary;
 
         Title = $"sharpcoreagent - {FolderName(workspace)}";
+        baseTitle = Title;
         Background = Page;
         Width = 1100;
         Height = 760;
@@ -78,10 +81,97 @@ internal sealed class AgentWindow : Window
         Closing += (_, _) => Stop();
         Closed += (_, _) => Stop();
 
+        Activated += (_, _) => Title = baseTitle;
+
         if (refusal is null)
         {
             Opened += async (_, _) => await StartAsync();
             StartWaitClock();
+        }
+
+        AddTrayIcon();
+    }
+
+    /// <summary>
+    /// Puts an icon in the tray: the window can be brought back, the session can be ended, and the tooltip says
+    /// what happened while nobody was looking.
+    /// </summary>
+    /// <remarks>
+    /// The tray is not a second place the session lives in: closing the window still ends the child, exactly as
+    /// phase A promised. A tray that kept the agent alive with no window is what phase C's multi-session host is
+    /// for, and that needs the hub.
+    /// </remarks>
+    private void AddTrayIcon()
+    {
+        var show = new NativeMenuItem("Show window");
+        show.Click += (_, _) => BringBack();
+
+        var quit = new NativeMenuItem("Quit");
+        quit.Click += (_, _) => Close();
+
+        var menu = new NativeMenu();
+        menu.Add(show);
+        menu.Add(new NativeMenuItemSeparator());
+        menu.Add(quit);
+
+        try
+        {
+            // The avares authority is the assembly name, which is `sharpcoreagent-desktop` here and not the root
+            // namespace; reading it from the assembly keeps the two in step if either is renamed.
+            var icon = new Uri($"avares://{typeof(AgentWindow).Assembly.GetName().Name}/Assets/tray.png");
+
+            tray = new TrayIcon
+            {
+                Icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(icon)),
+                ToolTipText = $"sharpcoreagent - {FolderName(workspace)}",
+                Menu = menu,
+                IsVisible = true,
+            };
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // A desktop without a tray (a bare X session, a locked-down Windows, a missing asset) must still open
+            // its window, and saying so beats a tray that silently is not there.
+            tray = null;
+            Notice($"no tray icon here: {ex.Message}", Dim);
+            return;
+        }
+
+        tray.Clicked += (_, _) => BringBack();
+
+        if (Application.Current is { } app)
+        {
+            TrayIcon.SetIcons(app, [tray]);
+        }
+    }
+
+    private void BringBack()
+    {
+        WindowState = WindowState.Normal;
+        Show();
+        Activate();
+    }
+
+    /// <summary>
+    /// Says a turn finished when the window is not focused: the title, the taskbar and the tray tooltip.
+    /// </summary>
+    /// <param name="summary">The report line, which is what the tooltip shows.</param>
+    private void NotifyFinished(string summary)
+    {
+        // "Nobody is looking" is two conditions, not one: a window can stay the active window of its thread while
+        // it is minimised, which is exactly when a finished turn needs a word. Activation alone would have kept
+        // quiet in the case this feature exists for.
+        if (IsActive && WindowState == WindowState.Normal)
+        {
+            return;
+        }
+
+        Title = $"{baseTitle} · done";
+        Attention.Request(this);
+
+        if (tray is not null)
+        {
+            tray.ToolTipText = $"sharpcoreagent - {FolderName(workspace)} · {summary}";
         }
     }
 
@@ -442,6 +532,7 @@ internal sealed class AgentWindow : Window
                 case RowKind.Report:
                     Add(row.Text, Good);
                     noticeText.Text = string.Empty;
+                    NotifyFinished(row.Text);
                     _ = RefreshStateAsync();
                     break;
 
@@ -574,6 +665,17 @@ internal sealed class AgentWindow : Window
         lifetime.Cancel();
         client?.Dispose();
         agent?.Dispose();
+
+        if (tray is not null)
+        {
+            if (Application.Current is { } app)
+            {
+                TrayIcon.SetIcons(app, []);
+            }
+
+            tray.Dispose();
+            tray = null;
+        }
     }
 
     private void ScrollToEnd() =>
