@@ -1,0 +1,88 @@
+using System.IO;
+using System.Windows;
+
+namespace SharpCoreAgent.Desktop;
+
+/// <summary>
+/// Entry point: <c>sharpcoreagent-desktop [workspace] [--agent &lt;path&gt;]</c>.
+/// </summary>
+/// <remarks>
+/// One window, one workspace, one child process. There is deliberately no tray icon, no second window and no
+/// scheduler yet: those are phases B and C of <c>specs/069-desktop-shell/spec.md</c>, and shipping the window
+/// without them is what makes the first phase reviewable.
+/// </remarks>
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        var (workspace, agent, error) = ReadArguments(args);
+
+        // A refusal is shown where the message is read - in the window - rather than in a modal box that blocks
+        // anything scripted. Exit code 2 says a launch was refused; 0 says a window was shown and closed.
+        var application = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+        application.Run(new AgentWindow(workspace, agent, error));
+        return error is null ? 0 : 2;
+    }
+
+    /// <summary>
+    /// Reads the two arguments this host has: where to run, and which executable to run.
+    /// </summary>
+    /// <param name="args">The command line.</param>
+    /// <returns>The workspace, the optional executable, and what is wrong with the line when something is.</returns>
+    private static (string Workspace, string? Agent, string? Error) ReadArguments(string[] args)
+    {
+        string? workspace = null;
+        string? agent = null;
+
+        for (var index = 0; index < args.Length; index++)
+        {
+            var argument = args[index];
+
+            if (argument is "--agent" or "--workspace")
+            {
+                if (index + 1 >= args.Length)
+                {
+                    return (string.Empty, null, $"{argument} needs a path.");
+                }
+
+                if (argument == "--agent")
+                {
+                    agent = args[++index];
+                }
+                else
+                {
+                    workspace = args[++index];
+                }
+
+                continue;
+            }
+
+            if (argument.StartsWith("--", StringComparison.Ordinal))
+            {
+                return (string.Empty, null, $"unknown option '{argument}'. Usage: sharpcoreagent-desktop [workspace] [--agent <path>]");
+            }
+
+            if (workspace is not null)
+            {
+                return (string.Empty, null, $"one workspace per window: '{workspace}' and '{argument}' were both given.");
+            }
+
+            workspace = argument;
+        }
+
+        workspace ??= Directory.GetCurrentDirectory();
+
+        if (!Directory.Exists(workspace))
+        {
+            return (string.Empty, null, $"there is no directory '{workspace}'.");
+        }
+
+        if (agent is not null && !File.Exists(agent))
+        {
+            return (string.Empty, null, $"there is no executable '{agent}'.");
+        }
+
+        return (Path.GetFullPath(workspace), agent is null ? null : Path.GetFullPath(agent), null);
+    }
+}

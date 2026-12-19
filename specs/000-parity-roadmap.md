@@ -16,9 +16,10 @@ commit carries its round-8 shape — its `ReviewInstruction`, and none of round 
 `ImageAttached` — and the second restores the rest; every intermediate tree was built and tested before it was
 committed rather than after, 1228/1228 for round 8 and 1256/1256 for round 9, both at 0 warnings.
 
-Program `061-cline-parity` (Cline parity) is specified 2026-12-16 and its P0 round has been landing phase by
-phase from `964baf1`; it gets its own section below rather than a row in the table, for the same reason the
-`059` milestone does — a program of nine rounds is not a round.
+Program `061-cline-parity` (Cline parity) is specified 2026-12-16 and its P0 round landed from `964baf1` through
+`dc18c12`; it gets its own section below rather than a row in the table, for the same reason the
+`059` milestone does — a program of nine rounds is not a round. Its first phase with a window in it,
+`069-desktop-shell`, is specified and its phase A landed on 2026-12-19; phases B and C wait for P5.
 
 **Supersedes**: nothing. `001`–`006` stay the record of what was built and why.
 
@@ -1070,7 +1071,7 @@ Nine rounds, each independently shippable, each leaving a working agent at every
 | P5 | `066-web-surface` | The Cline webview layout as a loopback SPA (task, history, settings, MCP, rules, skills, checkpoints), a `hub` daemon for multiple workspaces | L |
 | P6 | `067-teams-schedules` | Parallel sub-agents with a coordinator, lifecycle hooks through a **separate hook client** (never in-process), cron schedules, all six chat connectors, ACP mode | XL (split into P6a–P6e) |
 | P7 | `068-human-loop` | `ask_question`, `attempt_completion`, `new_task`, plan-mode response tool, OS notifications | S |
-| P8 | `069-desktop-shell` | A C# desktop host (window, tray, notifications, several sessions) that hosts the same SPA and talks to the hub; the terminal stays priority 1 | L |
+| P8 | [`069-desktop-shell`](069-desktop-shell/spec.md) | A C# desktop host (window, tray, notifications, several sessions) that hosts the same SPA and talks to the hub; the terminal stays priority 1. **Phase A landed 2026-12-19**: `desktop/SharpCoreAgent.Desktop`, a WPF window that hosts `serve`'s page in WebView2, in its own solution — tray, notifications and the hub SPA are B and C | L |
 
 **Decision records** (the four from `plan.md` §8.1, carried here because later rounds read this page and not
 that one):

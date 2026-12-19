@@ -37,6 +37,15 @@
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(DotNetExtensionsVersion)" />
 
     <!--
+      WebView2 is the desktop host's only dependency, and it is the one package a P0-P7 round must not add:
+      `desktop/SharpCoreAgent.Desktop` is a separate solution and artifact that no project under `src/`
+      references, so the `sharpcoreagent` tool never carries it (P8, decision A10). Pinned here because this
+      repository has one place for versions, and because the runtime it needs (the Evergreen WebView2
+      runtime) is already on Windows 11 and ships with the Edge updates elsewhere.
+    -->
+    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+
+    <!--
       SharpCoreDB 2.1.2: the storage engine behind the code-evidence index (feature 002).
       One version for all six packages, because a mixed set would pit a vector column written by
       .VectorSearch against a planner from a different build. The packages are net11.0-only, which is

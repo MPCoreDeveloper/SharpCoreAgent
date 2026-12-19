@@ -1,0 +1,13 @@
+<Solution>
+
+  <!--
+    The desktop host's own solution, deliberately not SharpCoreAgent.slnx.
+
+    Build it with `dotnet build desktop/SharpCoreAgent.Desktop.slnx`; the tool's solution never sees it, so the
+    `sharpcoreagent` package keeps its dependency set and the layering rule stays checkable (P8, decision A10).
+  -->
+  <Folder Name="/desktop/">
+    <Project Path="SharpCoreAgent.Desktop/SharpCoreAgent.Desktop.csproj" />
+  </Folder>
+
+</Solution>

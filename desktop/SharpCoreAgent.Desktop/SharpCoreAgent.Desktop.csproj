@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The desktop host: a window that shows the agent's own chat page.
+
+    Its own project, its own solution, and deliberately not in SharpCoreAgent.slnx - P8 / A10 calls it a
+    host, not the agent. Nothing under src/ references this project, so the sharpcoreagent package never
+    carries WebView2; that is what keeps "no new package reference for P0-P7" true while the shell still
+    gets the dependency it needs.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>preview</LangVersion>
+    <AssemblyName>sharpcoreagent-desktop</AssemblyName>
+    <RootNamespace>SharpCoreAgent.Desktop</RootNamespace>
+    <Description>A window for the sharpcoreagent chat page: same workspace, same session, no browser tab.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Pinned in Directory.Packages.props, like every other package in this repository. -->
+    <PackageReference Include="Microsoft.Web.WebView2" />
+  </ItemGroup>
+
+</Project>
