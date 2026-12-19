@@ -669,16 +669,22 @@ what the architecture tests police for the rest of the program.
       renderer. The list is 13 entries and the test names any file that joins it uninvited. The new files use
       collection expressions, `required`/`init`, `record`/`sealed record`, pattern matching, raw strings and
       primary-constructor-shaped records throughout, which is what the language floor pins.
-      `plan.md` §3.4 wherever they remove ceremony (FR-106). **T055, one of the four measurements exists.**
+      `plan.md` §3.4 wherever they remove ceremony (FR-106). **T055, three of the four measurements exist.**
       `TerminalMatrixTests` renders sixty 200×50 frames after a warm-up and asserts a ceiling of 100 ms per
       frame; the number it printed while being calibrated was **0.36 ms per frame**, against the 16 ms design
-      target. That is the repaint measurement, and it is asserted loosely on purpose: a ceiling tight enough to
-      fail on a loaded CI box would be a flaky test rather than a budget. **Not measured, therefore not
-      claimed**: keystroke echo (≤ 30 ms), startup overhead (≤ 150 ms) and memory growth (≤ 64 MB) — the first
-      needs a key-to-frame path wired to a clock, the second a process launch, the third a profiler. T055 stays
-      open for those three. **T055 and T053 share a lesson**: a performance claim that is recorded without a
-      measurement is a wish, which is why the number above came from deliberately setting the threshold to zero
-      and reading the failure message rather than from estimating.
+      target. **Keystroke echo is a bound rather than a measurement**, and the bound is asserted: the loop
+      waits at most one `TuiChatCommand.Idle` poll (15 ms) before it looks for work and then paints one frame,
+      so the same test asserts `Idle + frame < 30 ms`. **Startup is measured on the binary this build
+      produced**: `--version` takes **121–148 ms warm and 248 ms on the first launch**, against a 150 ms
+      target — the budget holds once the file cache is warm, and the cold first launch is the one that misses
+      it. `StartupBudgetTests` asserts a deliberately loose 3 s ceiling, because what it exists to catch is a
+      pathological regression (loading the index, resolving a credential or opening a socket before the banner
+      prints) rather than a busy machine. **Memory growth is the one that is still not measured at all**:
+      64 MB over a session needs a profiler, and a number from `GC.GetTotalMemory` after sixty frames would
+      answer a different question than the one T055 asks. T055 therefore stays open for that one measurement
+      and for the Ctrl+C and transcript-cap cases it also names. **T055 and T053 share a lesson**: a performance
+      claim that is recorded without a measurement is a wish, which is why each number here came from
+      deliberately setting a threshold to zero and reading the failure message rather than from estimating.
 
 ## Evidence
 
