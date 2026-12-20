@@ -60,6 +60,35 @@ public sealed class WebApproverTests
         Assert.Equal(ApprovalOutcome.Denied, await pending);
     }
 
+    [Theory]
+    [InlineData("approve", "approved")]
+    [InlineData("tool", "this tool")]
+    [InlineData("session", "every tool")]
+    [InlineData("deny", "denied")]
+    public async Task TheResolvedFrameCarriesTheWordTheWindowPrints(string answer, string expected)
+    {
+        var hub = new ServeHub();
+        using var lease = hub.Subscribe(out var reader);
+        var approver = new WebApprover(hub);
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        var pending = approver.DecideAsync(Request(), cancellationToken).AsTask();
+        using var requested = JsonDocument.Parse(await reader.ReadAsync(cancellationToken));
+        var id = requested.RootElement.GetProperty("id").GetInt64();
+
+        Assert.True(approver.Resolve(id, answer));
+        await pending;
+
+        using var resolved = JsonDocument.Parse(await reader.ReadAsync(cancellationToken));
+
+        // The window reads exactly these three names: `type` decides that the card is answered, `id` which card, and
+        // `decision` what it prints. A rename here would leave every card saying "answered" - the same class of
+        // silent drift the session records taught twice.
+        Assert.Equal("approval_resolved", resolved.RootElement.GetProperty("type").GetString());
+        Assert.Equal(id, resolved.RootElement.GetProperty("id").GetInt64());
+        Assert.Equal(expected, resolved.RootElement.GetProperty("decision").GetString());
+    }
+
     private static ToolApprovalRequest Request() =>
         new("write_file", ToolSafety.Destructive, "write a.cs", "{\"path\":\"a.cs\"}");
 }

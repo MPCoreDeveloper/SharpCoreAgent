@@ -82,6 +82,22 @@ upward at the first `Directory.Packages.props` it finds, so the shell gets its o
 its own. That is also what A10 means in practice - "the shell's dependencies never reach the tool" stopped being
 a promise and became a file.
 
+## Open question: an approval that was answered but wrote nothing
+
+Seen once on 2026-12-20, not reproduced since, recorded with its exact shape because the next person to see it should not
+start from the beginning. In one window, a `write_file` turn showed a card, the card was answered `decision: approved`,
+the turn finished with `done: completed - 2 iteration(s), … 1 file(s)`, and the file did not exist afterwards — in the
+workspace or anywhere under it. In the same window an earlier approval resolved with no click the harness could account
+for. The same prompt in other windows did write the file.
+
+What is now ruled out by tests rather than by re-reading code: the four button words are the four the agent parses
+(`ApprovalChoicesTests`), each word becomes its own outcome and its own `decision` word on the wire
+(`WebApproverTests.TheResolvedFrameCarriesTheWordTheWindowPrints`), and `approve` is what the button labelled
+`Run once` sends. So the shell's half of the contract is pinned. What is not observable yet is the other half: the loop
+records that it asked and what it was told only as frames, so a turn where the write did not happen leaves nothing behind
+to compare the card against. The honest next step is for the agent to say in the transcript which approval it resolved
+and how — not for the shell to guess.
+
 ## Non-goals
 
 - A replacement for the terminal (A1: the terminal stays priority 1) or for the browser page (`060-agent-web-ui`).
@@ -92,10 +108,12 @@ a promise and became a file.
 ## Evidence
 
 - `dotnet build desktop/SharpCoreAgent.Desktop.slnx -c Release`: **0 warnings, 0 errors**.
-- `dotnet test desktop/SharpCoreAgent.Desktop.Tests -c Release`: **40 total, 40 passed, 0 failed** — the frame
-  mapping, the change counter, the workspace list and the failure log, none of which needs a display.
-- `dotnet build SharpCoreAgent.slnx -c Release`: **0 warnings, 0 errors**, and the suite still reports
-  **2 438 total, 2 435 passed, 3 deliberate skips, 0 failed** — unchanged, which is what makes FR-007 checkable.
+- `dotnet test desktop/SharpCoreAgent.Desktop.Tests -c Release`: **44 total, 44 passed, 0 failed** — the frame
+  mapping, the change counter, the workspace list, the failure log and the four approval words, none of which needs a
+  display.
+- `dotnet build SharpCoreAgent.slnx -c Release`: **0 warnings, 0 errors**, and the suite reports
+  **2 458 total, 2 455 passed, 3 deliberate skips, 0 failed** — the previous 2 454 plus the four cases that pin what
+  each approval word becomes on the wire, which is what makes FR-007 checkable.
 - Verified by running it on 2026-12-19 and reading the window back through UI Automation rather than by eye. The
   window title is `sharpcoreagent - <folder>`; the header reads
   `http://127.0.0.1:<port>/ · deepseek:deepseek-flash · act · ask · 8.231 / 10.000.000 tokens`; a prompt typed into

@@ -860,12 +860,24 @@ internal sealed class AgentWindow : Window
     private StackPanel DecisionRow()
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        row.Children.Add(DecisionButton("Run once", "approve", Good));
-        row.Children.Add(DecisionButton("This tool", "tool", Accent));
-        row.Children.Add(DecisionButton("All tools", "session", Accent));
-        row.Children.Add(DecisionButton("Deny", "deny", Bad));
+
+        foreach (var choice in ApprovalChoices.All)
+        {
+            row.Children.Add(DecisionButton(choice.Label, choice.Word, ColourOf(choice.Word)));
+        }
+
         return row;
     }
+
+    /// <summary>The colour a refusal is painted in, and the one an approval is: the answer's weight, not the tool's.</summary>
+    /// <param name="word">One of <see cref="ApprovalChoices"/>'s words.</param>
+    /// <returns>The brush for that answer.</returns>
+    private static IBrush ColourOf(string word) => word switch
+    {
+        "approve" => Good,
+        "deny" => Bad,
+        _ => Accent,
+    };
 
     private Button DecisionButton(string label, string decision, IBrush colour)
     {
