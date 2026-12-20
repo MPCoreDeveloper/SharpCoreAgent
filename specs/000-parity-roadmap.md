@@ -1067,7 +1067,7 @@ Nine rounds, each independently shippable, each leaving a working agent at every
 | P1 | `062-tui-composer` | Inline `@file`/`@folder`/`@url`/`@git`/`@problems` mentions, slash palette with fuzzy search, multi-line editing, bracketed paste, image paste, input history search | M |
 | P2 | `063-approval-ux` | Per-category auto-approve, safe-command classification, YOLO mode, approval dialog with diff review, persistent checkpoints with restore/compare | M |
 | P3 | `064-rules-skills` | `.clinerules/`, `.cline/rules/`, `AGENTS.md`, `.cursorrules`, conditional `paths:` rules, `SKILL.md` progressive disclosure, a `skills` tool, `/deep-planning` | M |
-| P4 | `065-task-history` | `history` command, fork, export (markdown/JSON), archive search, resume picker in TUI and web | S |
+| P4 | [`065-task-history`](065-task-history/spec.md) | `history` command, fork, export (markdown/JSON), archive search, resume picker in TUI and web. **Slice 1 landed 2026-12-20**: `SessionArchive` + `GET /api/sessions`, and the desktop sidebar's TASKS list reads it — the archive the tool already wrote, exposed instead of invented. The command, export and resume picker are still open | S |
 | P5 | `066-web-surface` | The Cline webview layout as a loopback SPA (task, history, settings, MCP, rules, skills, checkpoints), a `hub` daemon for multiple workspaces | L |
 | P6 | `067-teams-schedules` | Parallel sub-agents with a coordinator, lifecycle hooks through a **separate hook client** (never in-process), cron schedules, all six chat connectors, ACP mode | XL (split into P6a–P6e) |
 | P7 | `068-human-loop` | `ask_question`, `attempt_completion`, `new_task`, plan-mode response tool, OS notifications | S |

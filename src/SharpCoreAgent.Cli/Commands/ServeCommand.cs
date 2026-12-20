@@ -118,6 +118,7 @@ internal static class ServeCommand
                 approver,
                 RunTurnAsync,
                 State,
+                token => SessionArchive.ListAsync(store, workspace!.Root, token),
                 mode => session.Approval = mode,
                 mode => session.Mode = mode,
                 Console.Error,

@@ -48,12 +48,14 @@ internal sealed class AgentWindow : Window
     private readonly Dictionary<string, TextBlock> toolOutput = new(StringComparer.Ordinal);
     private readonly DispatcherTimer wait = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly ChangeTotal changes = new();
+    private IReadOnlyList<StoredSession> stored = [];
     private readonly StackPanel sessionList = new() { Spacing = 1 };
     private readonly StackPanel taskList = new() { Spacing = 1 };
     private readonly TextBlock tokenText = new() { Foreground = Dim, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock addedText = new() { Text = "+0", Foreground = Good, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock removedText = new() { Text = "-0", Foreground = Bad, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock filesText = new() { Text = "0 files", Foreground = Dim, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock endpointText = new() { Text = string.Empty, Foreground = Faint, FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
 
     private Border approvalPanel = new();
     private ChatClient? client;
@@ -66,7 +68,6 @@ internal sealed class AgentWindow : Window
     private long? pendingApproval;
     private Button modeButton = new();
     private Button approvalButton = new();
-    private int tasks;
 
     /// <summary>Shows <paramref name="workspace"/> and starts the agent under it, unless the launch was refused.</summary>
     /// <param name="workspace">The directory the agent runs in.</param>
@@ -202,6 +203,7 @@ internal sealed class AgentWindow : Window
                     Children = { addedText, removedText },
                 }),
                 Chip(filesText),
+                Chip(endpointText),
                 Chip(ModeChip()),
                 Chip(ApprovalChip()),
                 Chip(NewWindowChip()),
@@ -442,30 +444,77 @@ internal sealed class AgentWindow : Window
         }
     }
 
-    /// <summary>Adds one finished turn to the TASKS list, newest first.</summary>
-    /// <param name="text">The report line.</param>
-    private void AddTask(string text)
+    /// <summary>Replaces the TASKS list with the sessions the workspace has stored.</summary>
+    /// <remarks>
+    /// The list is the archive rather than this window's memory, because the archive is what a task is: <c>serve</c>
+    /// saves one file per session, and <c>GET /api/sessions</c> reads them through the same type that will back a
+    /// <c>history</c> command. A window that listed only what it had seen would forget every task the moment it closed.
+    /// </remarks>
+    private async Task RefreshSessionsAsync()
     {
-        tasks++;
-
-        var row = new Border
+        if (client is null)
         {
-            Padding = new Thickness(10, 5, 10, 5),
-            CornerRadius = new CornerRadius(6),
-            Child = new TextBlock
-            {
-                Text = $"v  {tasks}. {text}",
-                Foreground = Dim,
-                FontSize = 11,
-                MaxWidth = 210,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            },
-        };
+            return;
+        }
 
-        ToolTip.SetTip(row, text);
-        taskList.Children.Insert(0, row);
+        try
+        {
+            var sessions = await client.SessionsAsync(lifetime.Token);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                stored = sessions;
+                FillTasks();
+            });
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            // A sidebar list is a convenience; the transcript stays usable when the archive cannot be read.
+        }
     }
 
+    private void FillTasks()
+    {
+        taskList.Children.Clear();
+
+        foreach (var session in stored.Take(12))
+        {
+            var row = new Border
+            {
+                Padding = new Thickness(10, 5, 10, 5),
+                CornerRadius = new CornerRadius(6),
+                Child = new StackPanel
+                {
+                    Spacing = 1,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = session.Title,
+                            Foreground = Dim,
+                            FontSize = 11,
+                            MaxWidth = 210,
+                            TextTrimming = TextTrimming.CharacterEllipsis,
+                        },
+                        new TextBlock { Text = session.Subtitle(), Foreground = Faint, FontSize = 10 },
+                    },
+                },
+            };
+
+            ToolTip.SetTip(row, $"{session.Title}{Environment.NewLine}{session.Subtitle()}");
+            taskList.Children.Add(row);
+        }
+
+        if (taskList.Children.Count == 0)
+        {
+            taskList.Children.Add(new TextBlock
+            {
+                Text = "(no tasks yet)",
+                Foreground = Faint,
+                FontSize = 11,
+                Margin = new Thickness(10, 2, 0, 0),
+            });
+        }
+    }
 
     /// <summary>The footer: the approval banner, the notice line, and the composer card.</summary>
     /// <returns>The footer.</returns>
@@ -590,6 +639,7 @@ internal sealed class AgentWindow : Window
 
         client = new ChatClient(started.Url);
         endpoint = started.Url;
+        endpointText.Text = started.Url;
         await RefreshStateAsync();
 
         started.Process.Exited += (_, _) => Dispatcher.UIThread.Post(() => Notice("the agent stopped", Bad));
@@ -600,6 +650,7 @@ internal sealed class AgentWindow : Window
         modeButton.IsEnabled = true;
         approvalButton.IsEnabled = true;
         RefreshSidebar();
+        _ = RefreshSessionsAsync();
         composer.Focus();
     }
 
@@ -769,10 +820,10 @@ internal sealed class AgentWindow : Window
 
                 case RowKind.Report:
                     Add(row.Text, Good);
-                    AddTask(row.Text);
                     Notice(string.Empty, Dim);
                     NotifyFinished(row.Text);
                     _ = RefreshStateAsync();
+                    _ = RefreshSessionsAsync();
                     break;
 
                 case RowKind.Notice:

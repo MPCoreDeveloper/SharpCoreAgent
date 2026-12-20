@@ -31,6 +31,7 @@ internal sealed class ServeServer : IDisposable
     private readonly WebApprover _approver;
     private readonly Func<string, CancellationToken, Task> _runTurn;
     private readonly Func<ServeState> _state;
+    private readonly Func<CancellationToken, Task<IReadOnlyList<SessionSummary>>> _sessions;
     private readonly Action<ApprovalMode> _setApproval;
     private readonly Action<AgentMode> _setMode;
     private readonly TextWriter _error;
@@ -44,6 +45,7 @@ internal sealed class ServeServer : IDisposable
         WebApprover approver,
         Func<string, CancellationToken, Task> runTurn,
         Func<ServeState> state,
+        Func<CancellationToken, Task<IReadOnlyList<SessionSummary>>> sessions,
         Action<ApprovalMode> setApproval,
         Action<AgentMode> setMode,
         TextWriter error)
@@ -54,6 +56,7 @@ internal sealed class ServeServer : IDisposable
         _approver = approver;
         _runTurn = runTurn;
         _state = state;
+        _sessions = sessions;
         _setApproval = setApproval;
         _setMode = setMode;
         _error = error;
@@ -79,6 +82,7 @@ internal sealed class ServeServer : IDisposable
     /// <param name="approver">The approver the page answers.</param>
     /// <param name="runTurn">Runs one prompt against the shared session.</param>
     /// <param name="state">Projects the current mode and spend for <c>GET /api/state</c>.</param>
+    /// <param name="sessions">Lists the workspace's stored sessions for <c>GET /api/sessions</c>.</param>
     /// <param name="setApproval">Applies an approval mode from <c>POST /api/settings</c>.</param>
     /// <param name="setMode">Applies a plan/act mode from <c>POST /api/settings</c>.</param>
     /// <param name="error">Where the reason goes when the port cannot be bound.</param>
@@ -90,6 +94,7 @@ internal sealed class ServeServer : IDisposable
         WebApprover approver,
         Func<string, CancellationToken, Task> runTurn,
         Func<ServeState> state,
+        Func<CancellationToken, Task<IReadOnlyList<SessionSummary>>> sessions,
         Action<ApprovalMode> setApproval,
         Action<AgentMode> setMode,
         TextWriter error,
@@ -99,6 +104,7 @@ internal sealed class ServeServer : IDisposable
         ArgumentNullException.ThrowIfNull(approver);
         ArgumentNullException.ThrowIfNull(runTurn);
         ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(error);
 
         server = null;
@@ -122,7 +128,7 @@ internal sealed class ServeServer : IDisposable
                 continue;
             }
 
-            server = new ServeServer(listener, endpoint.Port, hub, approver, runTurn, state, setApproval, setMode, error);
+            server = new ServeServer(listener, endpoint.Port, hub, approver, runTurn, state, sessions, setApproval, setMode, error);
             return true;
         }
 
@@ -220,6 +226,10 @@ internal sealed class ServeServer : IDisposable
                         return;
                     case "/api/state":
                         await WriteAsync(response, 200, Json, JsonSerializer.Serialize(State()), cancellationToken).ConfigureAwait(false);
+                        return;
+                    case "/api/sessions":
+                        var sessions = await _sessions(cancellationToken).ConfigureAwait(false);
+                        await WriteAsync(response, 200, Json, JsonSerializer.Serialize(sessions), cancellationToken).ConfigureAwait(false);
                         return;
                     default:
                         Refuse(response, 404);

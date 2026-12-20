@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -109,6 +110,39 @@ internal sealed class ChatClient : IDisposable
                 : JsonSerializer.Serialize(new { approval = value }),
             cancellationToken);
 
+    /// <summary>Reads the workspace's stored sessions, newest first.</summary>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The sessions, or an empty list when the workspace has none yet.</returns>
+    public async Task<IReadOnlyList<StoredSession>> SessionsAsync(CancellationToken cancellationToken)
+    {
+        var body = await http.GetStringAsync("api/sessions", cancellationToken).ConfigureAwait(false);
+        using var document = JsonDocument.Parse(body);
+
+        var sessions = new List<StoredSession>();
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+        {
+            return sessions;
+        }
+
+        foreach (var element in document.RootElement.EnumerateArray())
+        {
+            sessions.Add(new StoredSession(
+                Text(element, "id") ?? "?",
+                Text(element, "title") ?? "(no prompt)",
+                Text(element, "model") ?? "?",
+                (int)Number(element, "messages"),
+                DateTimeOffset.TryParse(
+                    Text(element, "updatedAtUtc"),
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind,
+                    out var updated)
+                    ? updated
+                    : DateTimeOffset.MinValue));
+        }
+
+        return sessions;
+    }
+
     /// <inheritdoc />
     public void Dispose() => http.Dispose();
 
@@ -124,6 +158,26 @@ internal sealed class ChatClient : IDisposable
 
     private static long Number(JsonElement root, string name) =>
         root.TryGetProperty(name, out var value) && value.TryGetInt64(out var number) ? number : 0;
+}
+
+/// <summary>One stored session, as the sidebar's task list shows it.</summary>
+/// <param name="Id">The session's file name without its extension.</param>
+/// <param name="Title">The developer's first instruction.</param>
+/// <param name="Model">The <c>provider:model</c> that served it.</param>
+/// <param name="Messages">How many messages it holds.</param>
+/// <param name="UpdatedAtUtc">When it was last written.</param>
+internal sealed record StoredSession(
+    string Id,
+    string Title,
+    string Model,
+    int Messages,
+    DateTimeOffset UpdatedAtUtc)
+{
+    /// <summary>The second line of a task row: the model and when it last moved.</summary>
+    /// <returns>The subtitle.</returns>
+    public string Subtitle() => string.Create(
+        CultureInfo.InvariantCulture,
+        $"{Model} · {UpdatedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm} · {Messages} msg");
 }
 
 /// <summary>What the status bar says about the session.</summary>
