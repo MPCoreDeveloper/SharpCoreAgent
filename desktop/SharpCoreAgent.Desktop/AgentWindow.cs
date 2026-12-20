@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -10,42 +11,51 @@ using Avalonia.Threading;
 namespace SharpCoreAgent.Desktop;
 
 /// <summary>
-/// The window: a header, the transcript, an approval banner, and a composer.
+/// The window, laid out the way Cline's task view is: a sidebar with sessions and tasks, a header with the
+/// session's numbers, the transcript, and the composer at the bottom.
 /// </summary>
 /// <remarks>
 /// The transcript is drawn here rather than in a webview, which is what makes the host one binary on Windows,
 /// macOS and Linux. Everything it shows arrives as server-sent events from the child process, so the window owns
-/// no conversation of its own: it is a second view of the session a terminal would drive, and the terminal keeps
-/// working while it is open.
+/// no conversation of its own: it is a second view of the session a terminal would drive.
 /// </remarks>
 internal sealed class AgentWindow : Window
 {
-    private static readonly IBrush Page = new SolidColorBrush(Color.Parse("#15171b"));
-    private static readonly IBrush Panel = new SolidColorBrush(Color.Parse("#1d2026"));
-    private static readonly IBrush Rule = new SolidColorBrush(Color.Parse("#2c3038"));
-    private static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#e4e6ea"));
-    private static readonly IBrush Dim = new SolidColorBrush(Color.Parse("#9198a1"));
-    private static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#68a8ff"));
-    private static readonly IBrush Good = new SolidColorBrush(Color.Parse("#3fb950"));
-    private static readonly IBrush Bad = new SolidColorBrush(Color.Parse("#f85149"));
-    private static readonly IBrush Warn = new SolidColorBrush(Color.Parse("#d29922"));
+    private static readonly IBrush Page = new SolidColorBrush(Color.Parse("#1e1e1e"));
+    private static readonly IBrush PanelBrush = new SolidColorBrush(Color.Parse("#252526"));
+    private static readonly IBrush SidebarBrush = new SolidColorBrush(Color.Parse("#181818"));
+    private static readonly IBrush Rule = new SolidColorBrush(Color.Parse("#2d2d2d"));
+    private static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#e5e5e5"));
+    private static readonly IBrush Dim = new SolidColorBrush(Color.Parse("#9d9d9d"));
+    private static readonly IBrush Faint = new SolidColorBrush(Color.Parse("#6b6b6b"));
+    private static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#4f9cf9"));
+    private static readonly IBrush Good = new SolidColorBrush(Color.Parse("#4ade80"));
+    private static readonly IBrush Bad = new SolidColorBrush(Color.Parse("#f87171"));
+    private static readonly IBrush Warn = new SolidColorBrush(Color.Parse("#fbbf24"));
+    private static readonly IBrush ChipBackground = new SolidColorBrush(Color.Parse("#2a2a2a"));
     private static readonly FontFamily Mono = new("Cascadia Mono,Consolas,Menlo,DejaVu Sans Mono,monospace");
 
     private readonly string workspace;
     private readonly string? binary;
     private readonly string baseTitle;
     private readonly CancellationTokenSource lifetime = new();
-    private readonly StackPanel transcript = new() { Spacing = 4 };
+    private readonly StackPanel transcript = new() { Spacing = 6 };
     private readonly ScrollViewer scroll = new();
-    private readonly TextBlock stateText = new() { Foreground = Dim, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock noticeText = new() { Foreground = Dim, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock noticeText = new() { Foreground = Dim, TextWrapping = TextWrapping.Wrap, FontSize = 11 };
     private readonly TextBox composer = new();
-    private Border approvalPanel = new();
     private readonly TextBlock approvalText = new() { Foreground = Warn, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock approvalPreview = new() { Foreground = Dim, FontFamily = Mono, TextWrapping = TextWrapping.Wrap };
     private readonly Dictionary<string, TextBlock> toolOutput = new(StringComparer.Ordinal);
     private readonly DispatcherTimer wait = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly ChangeTotal changes = new();
+    private readonly StackPanel sessionList = new() { Spacing = 1 };
+    private readonly StackPanel taskList = new() { Spacing = 1 };
+    private readonly TextBlock tokenText = new() { Foreground = Dim, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock addedText = new() { Text = "+0", Foreground = Good, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock removedText = new() { Text = "-0", Foreground = Bad, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock filesText = new() { Text = "0 files", Foreground = Dim, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
 
+    private Border approvalPanel = new();
     private ChatClient? client;
     private AgentProcess? agent;
     private string endpoint = string.Empty;
@@ -56,6 +66,7 @@ internal sealed class AgentWindow : Window
     private long? pendingApproval;
     private Button modeButton = new();
     private Button approvalButton = new();
+    private int tasks;
 
     /// <summary>Shows <paramref name="workspace"/> and starts the agent under it, unless the launch was refused.</summary>
     /// <param name="workspace">The directory the agent runs in.</param>
@@ -69,17 +80,16 @@ internal sealed class AgentWindow : Window
         Title = $"sharpcoreagent - {FolderName(workspace)}";
         baseTitle = Title;
         Background = Page;
-        Width = 1100;
-        Height = 760;
-        MinWidth = 640;
-        MinHeight = 420;
+        Width = 1180;
+        Height = 780;
+        MinWidth = 720;
+        MinHeight = 460;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         Content = Build(refusal);
 
         Closing += (_, _) => Stop();
         Closed += (_, _) => Stop();
-
         Activated += (_, _) => Title = baseTitle;
 
         if (refusal is null)
@@ -100,15 +110,15 @@ internal sealed class AgentWindow : Window
         Activate();
     }
 
-    /// <summary>
-    /// Says a turn finished when the window is not focused: the title, the taskbar and the tray tooltip.
-    /// </summary>
+    private static string FolderName(string path) =>
+        Directory.Exists(path) ? new DirectoryInfo(path).Name : ".";
+
+    /// <summary>Says a turn finished when the window is not focused: the title, the taskbar and the tray tooltip.</summary>
     /// <param name="summary">The report line, which is what the tooltip shows.</param>
     private void NotifyFinished(string summary)
     {
-        // "Nobody is looking" is two conditions, not one: a window can stay the active window of its thread while
-        // it is minimised, which is exactly when a finished turn needs a word. Activation alone would have kept
-        // quiet in the case this feature exists for.
+        // "Nobody is looking" is two conditions, not one: a window can stay the active window of its thread while it
+        // is minimised, which is exactly when a finished turn needs a word.
         if (IsActive && WindowState == WindowState.Normal)
         {
             return;
@@ -119,17 +129,7 @@ internal sealed class AgentWindow : Window
         (Application.Current as App)?.SetTrayStatus($"sharpcoreagent - {FolderName(workspace)} · {summary}");
     }
 
-    private static string FolderName(string path) =>
-        Directory.Exists(path) ? new DirectoryInfo(path).Name : ".";
-
-    /// <summary>
-    /// Counts the seconds the child has been starting.
-    /// </summary>
-    /// <remarks>
-    /// <c>serve</c> prints nothing until its session is ready — on a workspace whose index is stale that is a
-    /// refresh, and in this repository it can be a minute — so a window that said nothing would look dead. The
-    /// clock is stopped the moment the page is up.
-    /// </remarks>
+    /// <summary>Counts the seconds the child has been starting, because <c>serve</c> prints nothing until it is up.</summary>
     private void StartWaitClock()
     {
         var started = DateTimeOffset.UtcNow;
@@ -142,48 +142,346 @@ internal sealed class AgentWindow : Window
             }
 
             var seconds = (int)(DateTimeOffset.UtcNow - started).TotalSeconds;
-            noticeText.Text = $"preparing the workspace ... {seconds}s (the first start indexes it; keep this window open)";
+            Notice($"preparing the workspace ... {seconds}s (the first start indexes it; keep this window open)", Dim);
         };
         wait.Start();
     }
 
+    /// <summary>The shell: sidebar, header, transcript, composer.</summary>
+    /// <param name="refusal">Why the launch was refused, when it was.</param>
+    /// <returns>The window's content.</returns>
     private Control Build(string? refusal)
     {
-        var header = new Border
+        scroll.Content = transcript;
+        scroll.Padding = new Thickness(20, 16, 20, 16);
+
+        var main = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Background = Page };
+        main.Children.Add(Header(refusal));
+        Grid.SetRow(scroll, 1);
+        main.Children.Add(scroll);
+        var footer = Footer();
+        Grid.SetRow(footer, 2);
+        main.Children.Add(footer);
+
+        var root = new Grid { ColumnDefinitions = new ColumnDefinitions("250,*") };
+        root.Children.Add(Sidebar());
+        Grid.SetColumn(main, 1);
+        root.Children.Add(main);
+        return root;
+    }
+
+    /// <summary>The header: the task title and path on the left, the session's numbers as chips on the right.</summary>
+    /// <param name="refusal">Why the launch was refused, when it was.</param>
+    /// <returns>The header.</returns>
+    private Control Header(string? refusal)
+    {
+        var titles = new StackPanel
         {
-            Background = Panel,
+            Spacing = 2,
+            Children =
+            {
+                new TextBlock { Text = FolderName(workspace), Foreground = Ink, FontSize = 15, FontWeight = FontWeight.SemiBold },
+                refusal is null
+                    ? new TextBlock { Text = workspace, Foreground = Faint, FontSize = 11 }
+                    : new TextBlock { Text = refusal, Foreground = Warn, FontSize = 12, TextWrapping = TextWrapping.Wrap },
+            },
+        };
+
+        var chips = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                Chip(tokenText),
+                Chip(new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    Children = { addedText, removedText },
+                }),
+                Chip(filesText),
+                Chip(ModeChip()),
+                Chip(ApprovalChip()),
+                Chip(NewWindowChip()),
+            },
+        };
+
+        var bar = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(titles, Dock.Left);
+        bar.Children.Add(titles);
+        bar.Children.Add(chips);
+
+        return new Border
+        {
+            Background = PanelBrush,
             BorderBrush = Rule,
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(14, 8),
+            Padding = new Thickness(20, 10, 14, 10),
+            Child = bar,
+        };
+    }
+
+    private Border Chip(Control content, string? tip = null)
+    {
+        var chip = new Border
+        {
+            Background = ChipBackground,
+            BorderBrush = Rule,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(8, 2, 8, 2),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = content,
+        };
+
+        if (tip is not null)
+        {
+            ToolTip.SetTip(chip, tip);
+        }
+
+        return chip;
+    }
+
+
+    /// <summary>Plan or act, as a chip that cycles.</summary>
+    /// <returns>The chip's content.</returns>
+    private Control ModeChip()
+    {
+        modeButton = ChipButton("act", "plan or act: switches what the next turn may do", () => _ = CycleAsync("mode"));
+        return modeButton;
+    }
+
+    /// <summary>Read-only, ask or allow, as a chip that cycles.</summary>
+    /// <returns>The chip's content.</returns>
+    private Control ApprovalChip()
+    {
+        approvalButton = ChipButton("ask", "readonly, ask or allow: switches what a turn may do without asking", () => _ = CycleAsync("approval"));
+        return approvalButton;
+    }
+
+    /// <summary>Another workspace in another window.</summary>
+    /// <returns>The chip's content.</returns>
+    private Control NewWindowChip()
+    {
+        var button = ChipButton("+", "another workspace: opens a second window on the next remembered one", () => (Application.Current as App)?.NewWindow());
+        AutomationProperties.SetName(button, "new window");
+        return button;
+    }
+
+    private Button ChipButton(string label, string tip, Action click)
+    {
+        var button = new Button
+        {
+            Content = label,
+            Foreground = Ink,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            FontSize = 11,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+
+        AutomationProperties.SetHelpText(button, tip);
+        ToolTip.SetTip(button, tip);
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    /// <summary>The sidebar: the four blocks Cline shows, in the same order.</summary>
+    /// <returns>The sidebar.</returns>
+    private Control Sidebar()
+    {
+        RefreshSidebar();
+
+        var header = new Border
+        {
+            Padding = new Thickness(14, 12, 14, 10),
+            BorderBrush = Rule,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = new TextBlock { Text = "sharpcoreagent", Foreground = Ink, FontSize = 13, FontWeight = FontWeight.SemiBold },
+        };
+
+        var blocks = new StackPanel
+        {
+            Spacing = 1,
+            Children =
+            {
+                SidebarItem("+", "New Session", "opens another window on the next remembered workspace", () => (Application.Current as App)?.NewWindow()),
+                SidebarItem("~", "Schedule", "cron schedules arrive with P6 (067-teams-schedules)", null),
+                SidebarItem("#", "Customize", "rules and skills arrive with P3 (064-rules-skills)", null),
+                SectionLabel("SESSIONS"),
+                sessionList,
+                SectionLabel("TASKS"),
+                taskList,
+            },
+        };
+
+        var dock = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(header, Dock.Top);
+        dock.Children.Add(header);
+        dock.Children.Add(new ScrollViewer { Content = blocks, Padding = new Thickness(6, 8, 6, 8) });
+
+        return new Border
+        {
+            Background = SidebarBrush,
+            BorderBrush = Rule,
+            BorderThickness = new Thickness(0, 0, 1, 0),
+            Child = dock,
+        };
+    }
+
+    /// <summary>A nav row, with the glyph Cline puts in the same place.</summary>
+    /// <param name="glyph">The leading glyph.</param>
+    /// <param name="label">What the row says.</param>
+    /// <param name="tip">What it does, or why it does nothing yet.</param>
+    /// <param name="click">The action, or <c>null</c> for a feature that is not in this build.</param>
+    /// <returns>The row.</returns>
+    private Control SidebarItem(string glyph, string label, string tip, Action? click)
+    {
+        var text = new TextBlock
+        {
+            Text = label,
+            Foreground = click is null ? Faint : Ink,
+            FontSize = 13,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var row = new Border
+        {
+            Padding = new Thickness(10, 7, 10, 7),
+            CornerRadius = new CornerRadius(6),
             Child = new StackPanel
             {
-                Spacing = 4,
+                Orientation = Orientation.Horizontal,
+                Spacing = 10,
                 Children =
                 {
-                    new TextBlock { Text = workspace, Foreground = Ink, FontSize = 14 },
-                    refusal is null
-                        ? stateText
-                        : new TextBlock { Text = refusal, Foreground = Warn, TextWrapping = TextWrapping.Wrap },
-                    refusal is null ? ModeRow() : new StackPanel(),
+                    new TextBlock { Text = glyph, Foreground = click is null ? Faint : Dim, FontSize = 13, Width = 14 },
+                    text,
                 },
             },
         };
 
-        scroll.Content = transcript;
-        scroll.Padding = new Thickness(14, 10, 14, 10);
+        ToolTip.SetTip(row, tip);
 
+        if (click is not null)
+        {
+            row.PointerEntered += (_, _) => row.Background = ChipBackground;
+            row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
+            row.Cursor = new Cursor(StandardCursorType.Hand);
+            row.PointerPressed += (_, _) => click();
+        }
+
+        return row;
+    }
+
+    private static TextBlock SectionLabel(string text) =>
+        new()
+        {
+            Text = text,
+            Foreground = Faint,
+            FontSize = 10,
+            Margin = new Thickness(10, 12, 0, 4),
+        };
+
+
+    /// <summary>
+    /// Fills the two lists the sidebar shows: the workspaces the host remembers, and the turns this window ran.
+    /// </summary>
+    /// <remarks>
+    /// The sessions are the store the launch already reads, so clicking one opens that workspace in its own window
+    /// — one row per workspace rather than one row per task, which is what this build actually keeps. The tasks are
+    /// this window's reports: inventing a history the agent does not store would be worse than a short list.
+    /// </remarks>
+    private void RefreshSidebar()
+    {
+        sessionList.Children.Clear();
+
+        foreach (var candidate in WorkspaceStore.Recent(WorkspaceStore.DefaultPath))
+        {
+            var current = string.Equals(candidate, workspace, StringComparison.OrdinalIgnoreCase);
+
+            var row = new Border
+            {
+                Padding = new Thickness(10, 6, 10, 6),
+                CornerRadius = new CornerRadius(6),
+                Background = current ? ChipBackground : Brushes.Transparent,
+                Child = new StackPanel
+                {
+                    Spacing = 1,
+                    Children =
+                    {
+                        new TextBlock { Text = FolderName(candidate), Foreground = current ? Ink : Dim, FontSize = 12 },
+                        new TextBlock { Text = candidate, Foreground = Faint, FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis },
+                    },
+                },
+            };
+
+            if (!current)
+            {
+                row.Cursor = new Cursor(StandardCursorType.Hand);
+                row.PointerEntered += (_, _) => row.Background = ChipBackground;
+                row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
+                row.PointerPressed += (_, _) => (Application.Current as App)?.OpenOrActivate(candidate);
+            }
+
+            sessionList.Children.Add(row);
+        }
+
+        if (sessionList.Children.Count == 0)
+        {
+            sessionList.Children.Add(new TextBlock
+            {
+                Text = "(nothing yet)",
+                Foreground = Faint,
+                FontSize = 11,
+                Margin = new Thickness(10, 2, 0, 0),
+            });
+        }
+    }
+
+    /// <summary>Adds one finished turn to the TASKS list, newest first.</summary>
+    /// <param name="text">The report line.</param>
+    private void AddTask(string text)
+    {
+        tasks++;
+
+        var row = new Border
+        {
+            Padding = new Thickness(10, 5, 10, 5),
+            CornerRadius = new CornerRadius(6),
+            Child = new TextBlock
+            {
+                Text = $"v  {tasks}. {text}",
+                Foreground = Dim,
+                FontSize = 11,
+                MaxWidth = 210,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            },
+        };
+
+        ToolTip.SetTip(row, text);
+        taskList.Children.Insert(0, row);
+    }
+
+
+    /// <summary>The footer: the approval banner, the notice line, and the composer card.</summary>
+    /// <returns>The footer.</returns>
+    private Control Footer()
+    {
         approvalPanel = new Border
         {
             IsVisible = false,
             Background = new SolidColorBrush(Color.Parse("#2a2416")),
             BorderBrush = Warn,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10),
-            Margin = new Thickness(0, 0, 0, 8),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12),
             Child = new StackPanel
             {
-                Spacing = 6,
+                Spacing = 8,
                 Children = { approvalText, approvalPreview, DecisionRow() },
             },
         };
@@ -192,25 +490,26 @@ internal sealed class AgentWindow : Window
         composer.AcceptsReturn = true;
         composer.IsEnabled = false;
         composer.TextWrapping = TextWrapping.Wrap;
-        composer.MinHeight = 64;
+        composer.MinHeight = 44;
         composer.MaxHeight = 180;
-        composer.Background = Panel;
+        composer.Background = Brushes.Transparent;
         composer.Foreground = Ink;
-        composer.BorderBrush = Rule;
-        composer.BorderThickness = new Thickness(1);
-        composer.CornerRadius = new CornerRadius(6);
-        composer.Padding = new Thickness(10);
+        composer.BorderThickness = new Thickness(0);
+        composer.Padding = new Thickness(12, 10, 12, 10);
+        composer.FontSize = 13;
         composer.KeyDown += OnComposerKey;
 
         var send = new Button
         {
             Content = "Send",
-            Background = new SolidColorBrush(Color.Parse("#238636")),
+            Background = Accent,
             Foreground = Brushes.White,
             BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(18, 10),
-            Margin = new Thickness(8, 0, 0, 0),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(14, 7),
+            Margin = new Thickness(0, 0, 8, 8),
+            VerticalAlignment = VerticalAlignment.Bottom,
+            FontSize = 12,
         };
         send.Click += (_, _) => _ = SendAsync();
 
@@ -219,61 +518,31 @@ internal sealed class AgentWindow : Window
         Grid.SetColumn(send, 1);
         field.Children.Add(send);
 
-        var footer = new Border
+        var card = new Border
         {
-            Background = Panel,
-            BorderBrush = Rule,
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(14, 10),
-            Child = new StackPanel { Spacing = 6, Children = { noticeText, approvalPanel, field } },
-        };
-
-        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
-        root.Children.Add(header);
-        Grid.SetRow(scroll, 1);
-        root.Children.Add(scroll);
-        Grid.SetRow(footer, 2);
-        root.Children.Add(footer);
-        return root;
-    }
-
-    /// <summary>The two switches the header carries, which are the two settings <c>serve</c> exposes.</summary>
-    /// <returns>The row, with both buttons disabled until the agent is up.</returns>
-    private Control ModeRow()
-    {
-        modeButton = Toggle("act", "plan or act: switches what the next turn may do", () => _ = CycleAsync("mode"));
-        approvalButton = Toggle("ask", "readonly, ask or allow: switches what a turn may do without asking", () => _ = CycleAsync("approval"));
-
-        modeButton.IsEnabled = false;
-        approvalButton.IsEnabled = false;
-
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        row.Children.Add(modeButton);
-        row.Children.Add(approvalButton);
-
-        var another = Toggle("+", "another workspace: opens a second window on the next remembered one", () => (Application.Current as App)?.NewWindow());
-        Avalonia.Automation.AutomationProperties.SetName(another, "new window");
-        row.Children.Add(another);
-        return row;
-    }
-
-    private Button Toggle(string label, string tip, Action click)
-    {
-        var button = new Button
-        {
-            Content = label,
-            Foreground = Ink,
-            Background = Page,
+            Background = PanelBrush,
             BorderBrush = Rule,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(5),
-            Padding = new Thickness(10, 2),
-            FontSize = 12,
+            CornerRadius = new CornerRadius(10),
+            Child = field,
         };
 
-        Avalonia.Automation.AutomationProperties.SetHelpText(button, tip);
-        button.Click += (_, _) => click();
-        return button;
+        var caption = new TextBlock
+        {
+            Text = "Ask a question or make a change",
+            Foreground = Faint,
+            FontSize = 10,
+            Margin = new Thickness(2, 0, 0, 0),
+        };
+
+        return new Border
+        {
+            Background = Page,
+            BorderBrush = Rule,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(16, 10, 16, 12),
+            Child = new StackPanel { Spacing = 8, Children = { noticeText, approvalPanel, caption, card } },
+        };
     }
 
     private Control DecisionRow()
@@ -294,8 +563,9 @@ internal sealed class AgentWindow : Window
             Foreground = Brushes.White,
             Background = colour,
             BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(5),
-            Padding = new Thickness(12, 6),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12, 5),
+            FontSize = 12,
         };
         button.Click += (_, _) => _ = AnswerAsync(decision);
         return button;
@@ -309,12 +579,12 @@ internal sealed class AgentWindow : Window
             workspace,
             lifetime.Token,
             line => Dispatcher.UIThread.Post(() => Notice(line, Dim)));
+
         agent = started.Process;
 
         if (started.Url is null || started.Process is null)
         {
-            stateText.Text = started.Failure ?? "the agent did not start";
-            stateText.Foreground = Bad;
+            Notice(started.Failure ?? "the agent did not start", Bad);
             return;
         }
 
@@ -325,10 +595,11 @@ internal sealed class AgentWindow : Window
         started.Process.Exited += (_, _) => Dispatcher.UIThread.Post(() => Notice("the agent stopped", Bad));
         _ = PumpAsync(lifetime.Token);
 
-        composer.Watermark = "Ask sharpcoreagent to change the code. Enter sends, Shift+Enter is a new line.";
+        composer.Watermark = "Ask a question or make a change";
         composer.IsEnabled = true;
         modeButton.IsEnabled = true;
         approvalButton.IsEnabled = true;
+        RefreshSidebar();
         composer.Focus();
     }
 
@@ -346,7 +617,7 @@ internal sealed class AgentWindow : Window
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
         {
-            // The state line is a convenience; failing to read it must not hide the transcript.
+            // The header is a convenience; failing to read it must not hide the transcript.
         }
     }
 
@@ -354,14 +625,30 @@ internal sealed class AgentWindow : Window
     {
         mode = state.Mode;
         approval = state.Approval;
-        stateText.Text = endpoint.Length == 0 ? state.Describe() : $"{endpoint}   ·   {state.Describe()}";
+
+        tokenText.Text = state.Ceiling > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{state.TokensSpent:N0} / {state.Ceiling:N0} tokens")
+            : string.Create(CultureInfo.InvariantCulture, $"{state.TokensSpent:N0} tokens");
+
         modeButton.Content = mode;
         approvalButton.Content = approval;
 
         // The automation name follows the state, not the label the button was built with: a harness that reads
         // "act" while the header says "plan" is a harness that lies.
-        Avalonia.Automation.AutomationProperties.SetName(modeButton, $"mode: {mode}");
-        Avalonia.Automation.AutomationProperties.SetName(approvalButton, $"approval: {approval}");
+        AutomationProperties.SetName(modeButton, $"mode: {mode}");
+        AutomationProperties.SetName(approvalButton, $"approval: {approval}");
+        AutomationProperties.SetName(tokenText, $"tokens: {tokenText.Text}");
+    }
+
+    /// <summary>Repaints the red and green numbers after an edit was counted.</summary>
+    private void UpdateChanges()
+    {
+        addedText.Text = $"+{changes.Added}";
+        removedText.Text = $"-{changes.Removed}";
+        filesText.Text = changes.Files == 1 ? "1 file" : $"{changes.Files} files";
+        AutomationProperties.SetName(addedText, $"added: {changes.Added}");
+        AutomationProperties.SetName(removedText, $"removed: {changes.Removed}");
+        AutomationProperties.SetName(filesText, filesText.Text!);
     }
 
     /// <summary>Cycles one of the two settings, then re-reads the state so the header shows what the agent did.</summary>
@@ -431,6 +718,7 @@ internal sealed class AgentWindow : Window
         }
     }
 
+
     private void Apply(string frame)
     {
         foreach (var row in TranscriptFrames.Read(frame))
@@ -444,7 +732,7 @@ internal sealed class AgentWindow : Window
                     break;
 
                 case RowKind.Thinking:
-                    thinking ??= Add(string.Empty, Dim, italic: true);
+                    thinking ??= Add(string.Empty, Faint, italic: true);
                     thinking.Text += row.Text;
                     ScrollToEnd();
                     break;
@@ -458,6 +746,8 @@ internal sealed class AgentWindow : Window
                 case RowKind.Tool:
                     Add(row.Text, Accent, Mono);
                     toolOutput[row.CallId ?? string.Empty] = Add(string.Empty, Dim, Mono);
+                    changes.Add(row.Change);
+                    UpdateChanges();
                     break;
 
                 case RowKind.ToolOutput:
@@ -479,7 +769,8 @@ internal sealed class AgentWindow : Window
 
                 case RowKind.Report:
                     Add(row.Text, Good);
-                    noticeText.Text = string.Empty;
+                    AddTask(row.Text);
+                    Notice(string.Empty, Dim);
                     NotifyFinished(row.Text);
                     _ = RefreshStateAsync();
                     break;
@@ -530,7 +821,7 @@ internal sealed class AgentWindow : Window
             switch (await client.SendTurnAsync(prompt, lifetime.Token))
             {
                 case 202:
-                    noticeText.Text = "working ...";
+                    Notice("working ...", Dim);
                     break;
                 case 409:
                     Notice("a turn is already running - wait for it, or press Ctrl+C where the agent was started", Dim);
@@ -586,6 +877,7 @@ internal sealed class AgentWindow : Window
         _ = SendAsync();
     }
 
+
     private void ShowApproval(FrameRow row)
     {
         pendingApproval = row.ApprovalId;
@@ -628,11 +920,13 @@ internal sealed class AgentWindow : Window
             Foreground = brush,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 3, 0, 0),
+            FontSize = 13,
         };
 
         if (family is not null)
         {
             block.FontFamily = family;
+            block.FontSize = 12;
         }
 
         if (italic)

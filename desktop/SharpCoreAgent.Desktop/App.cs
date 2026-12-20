@@ -58,6 +58,29 @@ internal sealed class App : Application
         new AgentWindow(next, Startup.Binary).Show();
     }
 
+    /// <summary>Brings up the window a workspace already has, or opens one on it.</summary>
+    /// <param name="workspace">The workspace the sidebar's session row names.</param>
+    public void OpenOrActivate(string workspace)
+    {
+        if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            return;
+        }
+
+        var comparer = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var existing = desktop.Windows.OfType<AgentWindow>()
+            .FirstOrDefault(window => string.Equals(window.Workspace, workspace, comparer));
+
+        if (existing is not null)
+        {
+            existing.BringBack();
+            return;
+        }
+
+        WorkspaceStore.Remember(WorkspaceStore.DefaultPath, workspace);
+        new AgentWindow(workspace, Startup.Binary).Show();
+    }
+
     /// <summary>Puts the last report in the tray's tooltip, from whichever window finished last.</summary>
     /// <param name="text">The tooltip.</param>
     public void SetTrayStatus(string text)

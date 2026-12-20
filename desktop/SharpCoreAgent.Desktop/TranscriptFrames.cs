@@ -57,7 +57,8 @@ internal sealed record FrameRow(
     string Text,
     string? CallId = null,
     long? ApprovalId = null,
-    string? Preview = null);
+    string? Preview = null,
+    Change? Change = null);
 
 
 /// <summary>
@@ -95,7 +96,7 @@ internal static class TranscriptFrames
                 "turn_started" => [new FrameRow(RowKind.TurnStarted, Text(root, "model") ?? "?")],
                 "thinking_delta" => [new FrameRow(RowKind.Thinking, Text(root, "text") ?? string.Empty)],
                 "text_delta" => [new FrameRow(RowKind.Assistant, Text(root, "text") ?? string.Empty)],
-                "tool_started" => [new FrameRow(RowKind.Tool, $"* {Text(root, "tool")} {Arguments(root)}", Text(root, "callId"))],
+                "tool_started" => [Started(root)],
                 "tool_output" => [new FrameRow(RowKind.ToolOutput, Text(root, "text") ?? string.Empty, Text(root, "callId"))],
                 "tool_finished" => [Finished(root)],
                 "notice" => [new FrameRow(RowKind.Notice, Text(root, "message") ?? string.Empty)],
@@ -108,6 +109,18 @@ internal static class TranscriptFrames
                 _ => [new FrameRow(RowKind.Notice, frame)],
             };
         }
+    }
+
+    private static FrameRow Started(JsonElement root)
+    {
+        var tool = Text(root, "tool");
+        var arguments = root.TryGetProperty("arguments", out var value) ? value : default;
+
+        return new FrameRow(
+            RowKind.Tool,
+            $"* {tool} {Arguments(root)}",
+            Text(root, "callId"),
+            Change: Changes.Read(tool, arguments));
     }
 
     private static FrameRow Finished(JsonElement root)
