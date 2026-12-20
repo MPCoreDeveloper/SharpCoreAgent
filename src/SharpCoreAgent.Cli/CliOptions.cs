@@ -51,6 +51,9 @@ internal enum CliCommand
 
     /// <summary>Write the files that put this workspace's index inside an editor.</summary>
     Ide,
+
+    /// <summary>List, show or export the sessions this workspace has stored.</summary>
+    History,
 }
 
 /// <summary>Which of an editor's two files <c>ide</c> was asked for.</summary>
@@ -75,6 +78,19 @@ internal enum IdeAction
 
     /// <summary>The agent skill: <c>.github/skills/sharpcoreagent/SKILL.md</c>.</summary>
     Skill,
+}
+
+/// <summary>What <c>history</c> was asked to do.</summary>
+internal enum HistoryAction
+{
+    /// <summary>List the workspace's stored sessions, newest first.</summary>
+    List,
+
+    /// <summary>Print one stored transcript as text.</summary>
+    Show,
+
+    /// <summary>Print one stored transcript as a Markdown document.</summary>
+    Export,
 }
 
 /// <summary>What <c>mcp</c> was asked to do.</summary>
@@ -165,6 +181,12 @@ internal sealed record CliOptions
 
     /// <summary>Gets which verb <c>mcp</c> runs. Default <see cref="McpAction.Serve"/>.</summary>
     public McpAction McpAction { get; init; } = McpAction.Serve;
+
+    /// <summary>Gets which verb <c>history</c> runs. Default <see cref="HistoryAction.List"/>.</summary>
+    public HistoryAction HistoryAction { get; init; } = HistoryAction.List;
+
+    /// <summary>Gets the session <c>history show</c> and <c>history export</c> name, or <c>null</c> for a list.</summary>
+    public string? HistoryId { get; init; }
 
     /// <summary>Gets the client <c>mcp config</c> prints a block for, or <see langword="null"/> when none was named.</summary>
     /// <remarks>
@@ -1321,6 +1343,11 @@ internal sealed record CliOptions
                 RejectMcpFlags(options);
                 return FinishIde(options, positionals);
 
+            case CliCommand.History:
+                // Reads the archive and prints; it takes no flags of its own, and every flag that describes a turn
+                // would be a promise this command does not keep.
+                return FinishHistory(options, positionals);
+
             default:
                 RejectIndexFlags(options);
                 RejectAttachmentRoots(options);
@@ -1333,6 +1360,64 @@ internal sealed record CliOptions
 
                 return options with { Command = CliCommand.Models };
         }
+    }
+
+    /// <summary>
+    /// Reads the verb and the operand of <c>history</c>.
+    /// </summary>
+    /// <param name="options">The options the flags produced.</param>
+    /// <param name="positionals">The arguments after the command.</param>
+    /// <returns>The options with the action and, for two of the verbs, the session.</returns>
+    /// <exception cref="CliUsageException">The verb is unknown, or its operands do not fit it.</exception>
+    private static CliOptions FinishHistory(CliOptions options, List<string> positionals)
+    {
+        RejectIndexFlags(options);
+        RejectAttachmentRoots(options);
+        RejectWebFlags(options);
+        RejectMcpFlags(options);
+
+        if (positionals.Count == 0)
+        {
+            return options with { Command = CliCommand.History, HistoryAction = HistoryAction.List };
+        }
+
+        var verb = positionals[0].ToLowerInvariant();
+
+        if (verb == "list")
+        {
+            if (positionals.Count > 1)
+            {
+                throw new CliUsageException($"history list does not take '{positionals[1]}'.");
+            }
+
+            return options with { Command = CliCommand.History, HistoryAction = HistoryAction.List };
+        }
+
+        if (verb is "show" or "export")
+        {
+            if (positionals.Count == 1)
+            {
+                throw new CliUsageException(
+                    $"history {verb} needs a session id.",
+                    "Run 'sharpcoreagent history' to see the ids in this workspace.");
+            }
+
+            if (positionals.Count > 2)
+            {
+                throw new CliUsageException($"history {verb} takes one session id, not '{positionals[2]}'.");
+            }
+
+            return options with
+            {
+                Command = CliCommand.History,
+                HistoryAction = verb == "show" ? HistoryAction.Show : HistoryAction.Export,
+                HistoryId = positionals[1],
+            };
+        }
+
+        throw new CliUsageException(
+            $"history does not take '{positionals[0]}'.",
+            "Use 'history', 'history show <id>' or 'history export <id>'.");
     }
 
     /// <summary>
@@ -2723,6 +2808,11 @@ internal sealed record CliOptions
         if (Is(argument, "serve"))
         {
             return CliCommand.Serve;
+        }
+
+        if (Is(argument, "history"))
+        {
+            return CliCommand.History;
         }
 
         if (Is(argument, "help"))

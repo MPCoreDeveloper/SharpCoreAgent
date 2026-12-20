@@ -119,6 +119,15 @@ internal static class Program
                 // The web UI. Ctrl+C cancels the token, the listener and any in-flight turn stop, and the command
                 // answers 0: a developer who ended a server they started did not ask for a failure code.
                 CliCommand.Serve => await ServeCommand.ExecuteAsync(options, scope, settingsPath).ConfigureAwait(false),
+
+                // The archive the tool already writes, read back: no session and no credentials, so it answers on its
+                // own writer and returns without starting a turn.
+                CliCommand.History => await HistoryCommand.ExecuteAsync(
+                    options,
+                    Console.Out,
+                    Console.Error,
+                    scope.ExitToken).ConfigureAwait(false),
+
                 _ => await ChatCommand.ExecuteAsync(options, scope, settingsPath).ConfigureAwait(false),
             };
         }

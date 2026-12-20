@@ -37,6 +37,9 @@ internal static class HelpText
           sharpcoreagent mcp bench [options]           the twelve fixture questions, measured against the source
           sharpcoreagent ui --serve [options]          this workspace's index as a page on 127.0.0.1
           sharpcoreagent serve [options]               this conversation as a chat page on 127.0.0.1
+          sharpcoreagent history                       the sessions this workspace has stored, newest first
+          sharpcoreagent history show <id>             one stored transcript, as a document
+          sharpcoreagent history export <id>           the same document, named for a redirect
           sharpcoreagent ide agent [--write]           the agent profile that puts the index in an editor's picker
           sharpcoreagent ide prompt [--write]          the reusable prompt for .github/prompts
           sharpcoreagent ide instructions [--write]    the repository-wide instructions for .github/copilot-instructions.md
@@ -252,6 +255,18 @@ internal static class HelpText
           the call. It needs a built index and says so otherwise. A query whose two answers differ
           is a failure rather than a row: the bench is where 'the server adds nothing' is a
           number and not a claim.
+
+        History
+          sharpcoreagent history                       list the sessions this workspace has stored
+          sharpcoreagent history show <id>             one transcript, as a Markdown document
+          sharpcoreagent history export <id>           the same document, named for a redirect
+
+          The sessions are the files chat, run and serve have been writing all along:
+          .sharpcoreagent/sessions/<timestamp>.json, one per session, in the workspace. history lists
+          them newest first, with the first thing you asked as the title; show prints one as a document
+          you can paste into an issue or keep beside the change. A session that does not parse is skipped
+          rather than failing the list, and an id that is not there exits 2 with the folder it looked in.
+          Nothing here resumes a session: reading one is not continuing it.
 
         Panel
           sharpcoreagent ui --serve [options]         the index as a page, until Ctrl+C

@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SharpCoreAgent.Domain.Conversation;
 using SharpCoreAgent.Domain.Errors;
 using SharpCoreAgent.Domain.Sessions;
 
@@ -87,6 +89,66 @@ internal static class SessionArchive
         }
 
         return [.. summaries.OrderByDescending(summary => summary.UpdatedAtUtc)];
+    }
+
+    /// <summary>Renders one stored transcript as a Markdown document.</summary>
+    /// <param name="snapshot">The session.</param>
+    /// <returns>The transcript, one heading per message and a bullet per tool call.</returns>
+    /// <remarks>
+    /// Markdown rather than the terminal's styling because this output is for a file, an issue or a review: the
+    /// system prompt is named and skipped — it is the agent's operating rules, not the session — and every tool
+    /// result keeps the name that produced it, so a reader can follow what was asked and what came back.
+    /// </remarks>
+    public static string Render(SessionSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var text = new StringBuilder();
+        text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"# {Title(snapshot)}"))
+            .AppendLine()
+            .AppendLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{snapshot.Provider}:{snapshot.ModelId} - started {snapshot.CreatedAtUtc:u} - {snapshot.Messages.Count} message(s)"))
+            .AppendLine();
+
+        foreach (var message in snapshot.Messages)
+        {
+            switch (message.Role)
+            {
+                case ChatRole.System:
+                    text.AppendLine("## system (not shown)");
+                    break;
+
+                case ChatRole.User:
+                    text.AppendLine("## you").AppendLine().AppendLine(message.Content);
+                    break;
+
+                case ChatRole.Assistant:
+                    text.AppendLine("## agent").AppendLine().AppendLine(message.Content);
+
+                    foreach (var call in message.ToolCalls)
+                    {
+                        text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"- tool: `{call.Name}` {call.ArgumentsJson}"));
+                    }
+
+                    break;
+
+                case ChatRole.Tool:
+                    text.AppendLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"## {message.ToolName ?? "tool"}{(message.IsError ? " (failed)" : string.Empty)}"))
+                        .AppendLine()
+                        .AppendLine(message.Content);
+                    break;
+
+                default:
+                    break;
+            }
+
+            text.AppendLine();
+        }
+
+        return text.ToString();
     }
 
     /// <summary>The session's title: the developer's first instruction, on one line.</summary>
