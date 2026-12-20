@@ -151,6 +151,71 @@ public sealed class SessionArchiveTests
         Assert.DoesNotContain("\"Id\"", json, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void TheDetailKeepsTheRolesApartAndNamesTheTools()
+    {
+        var snapshot = new SessionSnapshot(
+            "/ws",
+            "deepseek",
+            "deepseek-chat",
+            ApprovalMode.Ask,
+            Start,
+            Start.AddMinutes(2),
+            [
+                ChatMessage.System("rules"),
+                ChatMessage.User("read the file"),
+                new ChatMessage
+                {
+                    Role = ChatRole.Assistant,
+                    Content = "on it",
+                    ToolCalls = [new ToolCall("c1", "read_file", """{"path":"a.cs"}""")],
+                },
+                new ChatMessage { Role = ChatRole.Tool, ToolName = "read_file", ToolCallId = "c1", Content = "contents" },
+                new ChatMessage { Role = ChatRole.Tool, ToolName = "read_file", ToolCallId = "c2", Content = "missing", IsError = true },
+            ],
+            []);
+
+        var detail = SessionArchive.ToDetail("20261220T070000Z", snapshot);
+
+        Assert.Equal("20261220T070000Z", detail.Id);
+        Assert.Equal("read the file", detail.Title);
+        Assert.Equal("deepseek:deepseek-chat", detail.Model);
+        Assert.Equal(5, detail.Messages.Count);
+        Assert.Equal("system", detail.Messages[0].Role);
+        Assert.Equal("user", detail.Messages[1].Role);
+        Assert.Equal("assistant", detail.Messages[2].Role);
+        Assert.Equal("read_file", detail.Messages[2].Tool);
+        Assert.Equal("""{"path":"a.cs"}""", detail.Messages[2].Arguments);
+        Assert.Equal("read_file", detail.Messages[3].Tool);
+        Assert.Null(detail.Messages[3].Arguments);
+        Assert.True(detail.Messages[4].IsError);
+    }
+
+    [Fact]
+    public void TheDetailWireNamesArePinnedToo()
+    {
+        var detail = SessionArchive.ToDetail(
+            "20261220T070000Z",
+            new SessionSnapshot(
+                "/ws",
+                "deepseek",
+                "deepseek-chat",
+                ApprovalMode.Ask,
+                Start,
+                Start,
+                [ChatMessage.User("hi")],
+                []));
+
+        var json = System.Text.Json.JsonSerializer.Serialize(detail);
+
+        Assert.Contains("\"id\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"title\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"messages\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"role\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"isError\"", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"Messages\"", json, StringComparison.Ordinal);
+    }
+
     /// <summary>A directory that deletes itself, so a failed assertion leaves no workspace behind.</summary>
     private sealed class TempDirectory : IDisposable
     {

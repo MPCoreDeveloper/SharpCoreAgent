@@ -444,6 +444,87 @@ internal sealed class AgentWindow : Window
         }
     }
 
+    /// <summary>
+    /// Opens a stored session read-only in the transcript area.
+    /// </summary>
+    /// <remarks>
+    /// Viewing is not resuming: the live session in this window keeps running, the composer still sends to it, and the
+    /// first thing the transcript says is whose past it is showing. A resume button that seeded a new session from the
+    /// snapshot would be a different feature and it is not built, so this says "read only" rather than pretending.
+    /// </remarks>
+    /// <param name="id">The session id from the sidebar.</param>
+    private async Task OpenStoredAsync(string id)
+    {
+        if (client is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var stored = await client.SessionAsync(id, lifetime.Token);
+            if (stored is null)
+            {
+                Notice($"that session is no longer in the archive: {id}", Bad);
+                return;
+            }
+
+            ShowStored(stored);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            if (!lifetime.IsCancellationRequested)
+            {
+                Notice("could not read that session: " + ex.Message, Bad);
+            }
+        }
+    }
+
+    private void ShowStored(StoredTranscript stored)
+    {
+        transcript.Children.Clear();
+        assistant = null;
+        thinking = null;
+
+        Add($"history: {stored.Title}", Faint);
+        Add($"{stored.Model} · {stored.Id} · read only - the turn below this line is the live one", Faint);
+
+        foreach (var message in stored.Messages)
+        {
+            switch (message.Role)
+            {
+                case "user":
+                    Add("> " + message.Text, Accent);
+                    break;
+
+                case "assistant":
+                    if (message.Text.Length > 0)
+                    {
+                        Add(message.Text, Ink);
+                    }
+
+                    if (message.Tool is { Length: > 0 } tools)
+                    {
+                        Add($"* {tools} {message.Arguments}", Accent, Mono);
+                    }
+
+                    break;
+
+                case "tool":
+                    Add($"  {message.Tool ?? "tool"}{(message.IsError ? " (failed)" : string.Empty)}", message.IsError ? Bad : Dim, Mono);
+                    Add(message.Text, message.IsError ? Bad : Dim, Mono);
+                    break;
+
+                default:
+                    // The system prompt is the agent's operating rules, not the session.
+                    break;
+            }
+        }
+
+        Notice($"showing {stored.Id} read only; what you send from here goes to the live session", Dim);
+        ScrollToEnd();
+    }
+
     /// <summary>Replaces the TASKS list with the sessions the workspace has stored.</summary>
     /// <remarks>
     /// The list is the archive rather than this window's memory, because the archive is what a task is: <c>serve</c>
@@ -478,29 +559,37 @@ internal sealed class AgentWindow : Window
 
         foreach (var session in stored.Take(12))
         {
-            var row = new Border
+            var content = new StackPanel
             {
-                Padding = new Thickness(10, 5, 10, 5),
-                CornerRadius = new CornerRadius(6),
-                Child = new StackPanel
+                Spacing = 1,
+                Children =
                 {
-                    Spacing = 1,
-                    Children =
+                    new TextBlock
                     {
-                        new TextBlock
-                        {
-                            Text = session.Title,
-                            Foreground = Dim,
-                            FontSize = 11,
-                            MaxWidth = 210,
-                            TextTrimming = TextTrimming.CharacterEllipsis,
-                        },
-                        new TextBlock { Text = session.Subtitle(), Foreground = Faint, FontSize = 10 },
+                        Text = session.Title,
+                        Foreground = Dim,
+                        FontSize = 11,
+                        MaxWidth = 210,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
                     },
+                    new TextBlock { Text = session.Subtitle(), Foreground = Faint, FontSize = 10 },
                 },
             };
 
+            // A Button, not a Border with a pointer handler: a task opens on Enter and a harness can invoke it.
+            var row = new Button
+            {
+                Content = content,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(10, 5, 10, 5),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+
             ToolTip.SetTip(row, $"{session.Title}{Environment.NewLine}{session.Subtitle()}");
+            AutomationProperties.SetName(row, $"task: {session.Title}");
+            row.Click += (_, _) => _ = OpenStoredAsync(session.Id);
             taskList.Children.Add(row);
         }
 

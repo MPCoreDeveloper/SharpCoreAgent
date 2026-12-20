@@ -112,6 +112,20 @@ internal static class ServeCommand
             session.TokensSpent,
             session.MaxTotalTokens ?? options.MaxTotalTokens);
 
+        // One stored session, read on demand: the viewer asks for the id it saw in the list, and a missing file is
+        // a 404 rather than an exception, because an old task can be deleted between the list and the click.
+        async Task<SessionDetail?> LoadSessionAsync(string id, CancellationToken cancellationToken)
+        {
+            var path = SessionArchive.PathOf(workspace!.Root, id);
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            var snapshot = await store.LoadAsync(path, cancellationToken).ConfigureAwait(false);
+            return SessionArchive.ToDetail(id, snapshot);
+        }
+
         if (!ServeServer.TryStart(
                 cli.UiPort,
                 hub,
@@ -119,6 +133,7 @@ internal static class ServeCommand
                 RunTurnAsync,
                 State,
                 token => SessionArchive.ListAsync(store, workspace!.Root, token),
+                LoadSessionAsync,
                 mode => session.Approval = mode,
                 mode => session.Mode = mode,
                 Console.Error,

@@ -28,6 +28,34 @@ internal sealed record SessionSummary(
     [property: JsonPropertyName("createdAtUtc")] DateTimeOffset CreatedAtUtc,
     [property: JsonPropertyName("updatedAtUtc")] DateTimeOffset UpdatedAtUtc);
 
+/// <summary>One message of a stored session, as a viewer needs it.</summary>
+/// <param name="Role">The role, as the word the transcript shows: user, assistant, tool or system.</param>
+/// <param name="Text">The message body.</param>
+/// <param name="Tool">The tool a tool message answers, or a comma-separated list of the tools an assistant asked for.</param>
+/// <param name="Arguments">The raw arguments of the assistant's tool calls, when it made them.</param>
+/// <param name="IsError">Whether a tool message reports a failure or refusal.</param>
+internal sealed record SessionMessage(
+    [property: JsonPropertyName("role")] string Role,
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("tool")] string? Tool,
+    [property: JsonPropertyName("arguments")] string? Arguments,
+    [property: JsonPropertyName("isError")] bool IsError);
+
+/// <summary>One stored session, whole: what a viewer renders when a task is opened.</summary>
+/// <param name="Id">The file's name without its extension.</param>
+/// <param name="Title">The session's title.</param>
+/// <param name="Model">The <c>provider:model</c> that served it.</param>
+/// <param name="CreatedAtUtc">When the session started.</param>
+/// <param name="UpdatedAtUtc">When it was last written.</param>
+/// <param name="Messages">The transcript, in order, with the system prompt still first.</param>
+internal sealed record SessionDetail(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("model")] string Model,
+    [property: JsonPropertyName("createdAtUtc")] DateTimeOffset CreatedAtUtc,
+    [property: JsonPropertyName("updatedAtUtc")] DateTimeOffset UpdatedAtUtc,
+    [property: JsonPropertyName("messages")] IReadOnlyList<SessionMessage> Messages);
+
 /// <summary>
 /// Reads the session archive the CLI already writes, so a list of tasks is a fact rather than a new store.
 /// </summary>
@@ -41,6 +69,52 @@ internal sealed record SessionSummary(
 internal static class SessionArchive
 {
     private const int TitleLength = 80;
+
+    /// <summary>The path of one session file.</summary>
+    /// <param name="workspaceRoot">The workspace root.</param>
+    /// <param name="id">The session id, which is the file's name without its extension.</param>
+    /// <returns>The absolute path, whether or not the file exists.</returns>
+    public static string PathOf(string workspaceRoot, string id) =>
+        Path.Combine(Folder(workspaceRoot), id + ".json");
+
+    /// <summary>Projects a stored session into what a viewer needs: roles, text and the tools that ran.</summary>
+    /// <param name="id">The session id.</param>
+    /// <param name="snapshot">The stored session.</param>
+    /// <returns>The detail, with the system prompt as its first message.</returns>
+    /// <remarks>
+    /// The projection keeps the roles apart rather than flattening to text, because a viewer draws a tool result
+    /// differently from an answer and losing that here would force it to re-parse the Markdown the command prints.
+    /// An assistant message with tool calls becomes one message whose <c>tool</c> is the names and whose
+    /// <c>arguments</c> is the raw JSON: several calls in one message are one turn of the model, and splitting them
+    /// would invent a message the session does not have.
+    /// </remarks>
+    public static SessionDetail ToDetail(string id, SessionSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var messages = new List<SessionMessage>(snapshot.Messages.Count);
+        foreach (var message in snapshot.Messages)
+        {
+            messages.Add(new SessionMessage(
+                message.Role.ToString().ToLowerInvariant(),
+                message.Content,
+                message.HasToolCalls
+                    ? string.Join(", ", message.ToolCalls.Select(call => call.Name))
+                    : message.ToolName,
+                message.HasToolCalls
+                    ? string.Join(Environment.NewLine, message.ToolCalls.Select(call => call.ArgumentsJson))
+                    : null,
+                message.IsError));
+        }
+
+        return new SessionDetail(
+            id,
+            Title(snapshot),
+            string.Create(CultureInfo.InvariantCulture, $"{snapshot.Provider}:{snapshot.ModelId}"),
+            snapshot.CreatedAtUtc,
+            snapshot.UpdatedAtUtc,
+            messages);
+    }
 
     /// <summary>The folder a workspace's sessions live in.</summary>
     /// <param name="workspaceRoot">The workspace root.</param>

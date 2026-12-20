@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -143,6 +144,44 @@ internal sealed class ChatClient : IDisposable
         return sessions;
     }
 
+    /// <summary>Reads one stored session, or <c>null</c> when the id is no longer in the archive.</summary>
+    /// <param name="id">The session id from the list.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The transcript, or <c>null</c> on a 404.</returns>
+    public async Task<StoredTranscript?> SessionAsync(string id, CancellationToken cancellationToken)
+    {
+        using var response = await http.GetAsync($"api/sessions/{Uri.EscapeDataString(id)}", cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        using var document = JsonDocument.Parse(body);
+        var root = document.RootElement;
+
+        var messages = new List<StoredMessage>();
+        if (root.TryGetProperty("messages", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var message in list.EnumerateArray())
+            {
+                messages.Add(new StoredMessage(
+                    Text(message, "role") ?? "?",
+                    Text(message, "text") ?? string.Empty,
+                    Text(message, "tool"),
+                    Text(message, "arguments"),
+                    message.TryGetProperty("isError", out var error) && error.ValueKind == JsonValueKind.True));
+            }
+        }
+
+        return new StoredTranscript(
+            Text(root, "id") ?? id,
+            Text(root, "title") ?? "(no prompt)",
+            Text(root, "model") ?? "?",
+            messages);
+    }
+
     /// <inheritdoc />
     public void Dispose() => http.Dispose();
 
@@ -159,6 +198,21 @@ internal sealed class ChatClient : IDisposable
     private static long Number(JsonElement root, string name) =>
         root.TryGetProperty(name, out var value) && value.TryGetInt64(out var number) ? number : 0;
 }
+
+/// <summary>One message of a stored session, as the viewer draws it.</summary>
+/// <param name="Role">user, assistant, tool or system.</param>
+/// <param name="Text">The body.</param>
+/// <param name="Tool">The tool a tool message answers, or the tools an assistant asked for.</param>
+/// <param name="Arguments">The raw arguments of an assistant's tool calls.</param>
+/// <param name="IsError">Whether a tool message reports a failure.</param>
+internal sealed record StoredMessage(string Role, string Text, string? Tool, string? Arguments, bool IsError);
+
+/// <summary>A stored session, opened read-only from the sidebar.</summary>
+/// <param name="Id">Its id.</param>
+/// <param name="Title">Its title.</param>
+/// <param name="Model">The model that served it.</param>
+/// <param name="Messages">The transcript, system prompt first.</param>
+internal sealed record StoredTranscript(string Id, string Title, string Model, IReadOnlyList<StoredMessage> Messages);
 
 /// <summary>One stored session, as the sidebar's task list shows it.</summary>
 /// <param name="Id">The session's file name without its extension.</param>
