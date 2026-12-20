@@ -48,7 +48,6 @@ internal sealed class AgentWindow : Window
 
     private ChatClient? client;
     private AgentProcess? agent;
-    private TrayIcon? tray;
     private string endpoint = string.Empty;
     private string mode = "act";
     private string approval = "ask";
@@ -88,64 +87,13 @@ internal sealed class AgentWindow : Window
             Opened += async (_, _) => await StartAsync();
             StartWaitClock();
         }
-
-        AddTrayIcon();
     }
 
-    /// <summary>
-    /// Puts an icon in the tray: the window can be brought back, the session can be ended, and the tooltip says
-    /// what happened while nobody was looking.
-    /// </summary>
-    /// <remarks>
-    /// The tray is not a second place the session lives in: closing the window still ends the child, exactly as
-    /// phase A promised. A tray that kept the agent alive with no window is what phase C's multi-session host is
-    /// for, and that needs the hub.
-    /// </remarks>
-    private void AddTrayIcon()
-    {
-        var show = new NativeMenuItem("Show window");
-        show.Click += (_, _) => BringBack();
+    /// <summary>The directory this window is a session for.</summary>
+    public string Workspace => workspace;
 
-        var quit = new NativeMenuItem("Quit");
-        quit.Click += (_, _) => Close();
-
-        var menu = new NativeMenu();
-        menu.Add(show);
-        menu.Add(new NativeMenuItemSeparator());
-        menu.Add(quit);
-
-        try
-        {
-            // The avares authority is the assembly name, which is `sharpcoreagent-desktop` here and not the root
-            // namespace; reading it from the assembly keeps the two in step if either is renamed.
-            var icon = new Uri($"avares://{typeof(AgentWindow).Assembly.GetName().Name}/Assets/tray.png");
-
-            tray = new TrayIcon
-            {
-                Icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(icon)),
-                ToolTipText = $"sharpcoreagent - {FolderName(workspace)}",
-                Menu = menu,
-                IsVisible = true,
-            };
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            // A desktop without a tray (a bare X session, a locked-down Windows, a missing asset) must still open
-            // its window, and saying so beats a tray that silently is not there.
-            tray = null;
-            Notice($"no tray icon here: {ex.Message}", Dim);
-            return;
-        }
-
-        tray.Clicked += (_, _) => BringBack();
-
-        if (Application.Current is { } app)
-        {
-            TrayIcon.SetIcons(app, [tray]);
-        }
-    }
-
-    private void BringBack()
+    /// <summary>Brings the window to the front, restoring it when it is minimised.</summary>
+    public void BringBack()
     {
         WindowState = WindowState.Normal;
         Show();
@@ -168,11 +116,7 @@ internal sealed class AgentWindow : Window
 
         Title = $"{baseTitle} · done";
         Attention.Request(this);
-
-        if (tray is not null)
-        {
-            tray.ToolTipText = $"sharpcoreagent - {FolderName(workspace)} · {summary}";
-        }
+        (Application.Current as App)?.SetTrayStatus($"sharpcoreagent - {FolderName(workspace)} · {summary}");
     }
 
     private static string FolderName(string path) =>
@@ -306,6 +250,10 @@ internal sealed class AgentWindow : Window
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         row.Children.Add(modeButton);
         row.Children.Add(approvalButton);
+
+        var another = Toggle("+", "another workspace: opens a second window on the next remembered one", () => (Application.Current as App)?.NewWindow());
+        Avalonia.Automation.AutomationProperties.SetName(another, "new window");
+        row.Children.Add(another);
         return row;
     }
 
@@ -665,17 +613,6 @@ internal sealed class AgentWindow : Window
         lifetime.Cancel();
         client?.Dispose();
         agent?.Dispose();
-
-        if (tray is not null)
-        {
-            if (Application.Current is { } app)
-            {
-                TrayIcon.SetIcons(app, []);
-            }
-
-            tray.Dispose();
-            tray = null;
-        }
     }
 
     private void ScrollToEnd() =>

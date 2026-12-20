@@ -1,7 +1,7 @@
 # Feature Specification: Desktop shell
 
 **Feature**: `069-desktop-shell`
-**Status**: phase A implemented 2026-12-19; phase B implemented 2026-12-19 except a second window per workspace; phase C specified, not built
+**Status**: phases A and B implemented 2026-12-19; phase C specified, not built
 
 ## What ships (phase A)
 
@@ -52,14 +52,16 @@
 
 - **A (this round, done)**: one window per workspace, native transcript, approvals, composer, status line, and the
   whole chat surface that already existed — streaming, tool calls, `/` commands — with a frame instead of a tab.
-- **B (landed, one item open)**: "open last workspace" at launch (one line in the per-user data folder,
-  `WorkspaceStore`, six cases); the plan/act and approval-mode switches in the header, cycling through
-  `POST /api/settings` and re-reading `GET /api/state`; a tray icon with **Show window** and **Quit**, whose
-  tooltip carries the last report; and an attention request when a turn finishes while the window is minimised or
-  inactive — the window title gains `· done`, Windows flashes the taskbar button through `FlashWindowEx`, and the
-  tray tooltip says what finished. **Still open**: a second window per workspace, which needs the store to hold a
-  list rather than a line, and OS-native toasts, which this deliberately does not do (a toast needs an AUMID and a
-  registration that a portable folder does not have).
+- **B (landed)**: "open last workspace" at launch (a list in the per-user data folder, `WorkspaceStore`, eleven
+  cases); the plan/act and approval-mode switches in the header, cycling through `POST /api/settings` and
+  re-reading `GET /api/state`; a tray icon with **New window**, **Show window** and **Quit**, whose tooltip carries
+  the last report; an attention request when a turn finishes while the window is minimised or inactive (title
+  `· done`, Windows taskbar flash, tray tooltip); and **a second window per workspace** — the header's `+` opens
+  one on the next remembered workspace that is not open already, each window with its own child, and
+  `ShutdownMode.OnLastWindowClose` so closing one workspace does not end the others.
+- **Not built, and named rather than implied**: a folder picker (a native dialog that no window can drive, and the
+  remembered list covers the daily case) and OS-native toasts (a toast needs an AUMID and a registration that a
+  portable folder does not have).
 - **C (not built)**: one host process with several sessions, reading P5's hub (`066-web-surface`) instead of one
   child per window. C cannot start before that hub exists, which is why A wraps `serve` rather than waiting: the
   alternative was no window until P5 lands.
@@ -107,7 +109,7 @@ a promise and became a file.
   on `"files":[]` — a `report` frame sends arrays — which ended the event stream silently until FR-005's render
   net turned it into a visible line. The fix is `ValueKind`-first, and the net stays.
 - **The frame mapping has tests, and the tests earn their keep.** `desktop/SharpCoreAgent.Desktop.Tests` is a
-  second project in the host's solution: **19 cases**, thirteen over `TranscriptFrames` and six over
+  second project in the host's solution: **24 cases**, thirteen over `TranscriptFrames` and eleven over
   `WorkspaceStore`, run with `dotnet test desktop/SharpCoreAgent.Desktop.Tests` in about a second and requiring no
   display because nothing in them creates a window. The `report`-with-arrays case was proved to be a real guard
   rather than a decoration: putting `TryGetInt64` back made it fail with the exact
@@ -117,13 +119,24 @@ a promise and became a file.
   click on each produced `plan · allow` in the header and `mode: plan` / `approval: allow` on the buttons (the
   automation names follow the state on purpose — a harness that reads "act" while the header says "plan" lies).
   With the window **minimised**, a turn posted to the child's own URL left the title as
-  `sharpcoreagent - SharpAgent · done`, and restoring the window cleared it. A tray icon was created without a
-  complaint; there is no assertion for a shell surface beyond that, and none is claimed.
-- Two more defects came out of running it, both now fixed and both recorded because they are the kind a test
-  cannot reach: the tray's `avares://` authority is the **assembly name** (`sharpcoreagent-desktop`), not the root
+  `sharpcoreagent - SharpAgent · done`, and restoring the window cleared it.
+- **Two windows, verified as a pair rather than by eye**: `+` opened `sharpcoreagent - sca-ws-two` beside
+  `sharpcoreagent - SharpAgent`, the process had **two `serve` children**, closing the first window left the
+  process and the *other* child alive, and closing the last window ended both the process and the remaining child.
+  The store afterwards read `sca-ws-two` first and `SharpAgent` second, which is "most recent first" rather than
+  "the last one written won".
+- Two more defects came out of running it, both fixed and both recorded because they are the kind a test cannot
+  reach: the tray's `avares://` authority is the **assembly name** (`sharpcoreagent-desktop`), not the root
   namespace — the wrong one threw `FileNotFoundException` from the constructor and the window never appeared; and
   the "nobody is looking" guard had to be `IsActive && WindowState == Normal`, because a minimised window stays the
-  active window of its thread, which is precisely the case the attention request exists for.
-- **Not claimed**: a second window per workspace and OS-native toasts are still open, and no Linux or macOS run has
-  happened yet. The host is `net11.0` with no Windows-only API outside a guarded `FlashWindowEx`, which is the
-  strongest statement this machine can make.
+  active window of its thread, which is precisely the case the attention request exists for. A third, found by the
+  window rather than by a test: the per-user store is written by Windows PowerShell with a byte-order mark, which
+  `Trim` does not remove, so the first workspace fell out of the list — `TrimStart('\uFEFF')` and a case for it.
+- **What running it in a real workspace exposed about the tool**: this repository's index was `corrupt` (killed
+  mid-write), and `serve` died at startup with `error: ',' is an invalid start of a value`. The window showed that
+  sentence verbatim, which is exactly what FR-005 is for — and `index --rebuild` **cannot repair it**, because it
+  parses the index before emptying it. Deleting `.sharpcoreagent/index` and running `index` rebuilt it in 43.8 s
+  (`state fresh`). That is a defect in the tool's repair path, not in the shell, and it is recorded here because
+  the shell is where it was found.
+- **Not claimed**: no Linux or macOS run has happened yet. The host is `net11.0` with no Windows-only API outside a
+  guarded `FlashWindowEx`, which is the strongest statement this machine can make.
