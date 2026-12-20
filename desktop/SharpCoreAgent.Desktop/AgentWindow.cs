@@ -58,7 +58,8 @@ internal sealed class AgentWindow : Window
     private readonly TextBlock modelText = new() { Text = "starting", Foreground = Dim, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock endpointText = new() { Text = string.Empty, Foreground = Faint, FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
 
-    private Border approvalPanel = new();
+    private Border? approvalCard;
+    private StackPanel? approvalActions;
     private ChatClient? client;
     private AgentProcess? agent;
     private string endpoint = string.Empty;
@@ -70,6 +71,8 @@ internal sealed class AgentWindow : Window
     private long? pendingApproval;
     private Button modeButton = new();
     private Button approvalButton = new();
+    private Button planButton = new();
+    private Button actButton = new();
 
     /// <summary>Shows <paramref name="workspace"/> and starts the agent under it, unless the launch was refused.</summary>
     /// <param name="workspace">The directory the agent runs in.</param>
@@ -91,7 +94,14 @@ internal sealed class AgentWindow : Window
 
         Content = Build(refusal);
 
-        Closing += (_, _) => Stop();
+        Closing += (_, e) =>
+        {
+            // Nothing in this window closes it but the menu, so a close from anywhere else is worth a stack trace in
+            // the log - with the reason Win32 gave, because "the window closed itself" is not a diagnosis and the
+            // reason tells an OS shutdown apart from a close somebody asked for.
+            Program.Log("window-closing", new Exception($"reason={e.CloseReason}"));
+            Stop();
+        };
         Closed += (_, _) => Stop();
         Activated += (_, _) => Title = baseTitle;
 
@@ -327,12 +337,78 @@ internal sealed class AgentWindow : Window
     }
 
 
-    /// <summary>Plan or act, as a chip that cycles.</summary>
-    /// <returns>The chip's content.</returns>
-    private Control ModeChip()
+    /// <summary>Plan and Act as one segmented control, which is what Cline puts beside the composer.</summary>
+    /// <returns>The control; the active half is painted in the header's colour.</returns>
+    private Control ModeSegmented()
     {
-        modeButton = ChipButton("act", "plan or act: switches what the next turn may do", () => _ = CycleAsync("mode"));
-        return modeButton;
+        planButton = SegmentButton("Plan", "plan");
+        actButton = SegmentButton("Act", "act");
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0 };
+        row.Children.Add(planButton);
+        row.Children.Add(actButton);
+
+        return new Border
+        {
+            Background = ChipBackground,
+            BorderBrush = Rule,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(2),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = row,
+        };
+    }
+
+    private Button SegmentButton(string label, string value)
+    {
+        var button = new Button
+        {
+            Content = label,
+            FontSize = 11,
+            Padding = new Thickness(9, 2),
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(8),
+            Background = Brushes.Transparent,
+            Foreground = Dim,
+        };
+
+        AutomationProperties.SetName(button, value);
+        ToolTip.SetTip(
+            button,
+            value == "plan"
+                ? "plan: the next turn reads and proposes, and changes nothing"
+                : "act: the next turn may change the workspace");
+        button.Click += (_, _) => _ = SetModeAsync(value);
+        return button;
+    }
+
+    /// <summary>Switches plan or act, then re-reads the state so the segment shows what the agent did.</summary>
+    /// <param name="value">Either <c>plan</c> or <c>act</c>.</param>
+    private async Task SetModeAsync(string value)
+    {
+        if (client is null || value == mode)
+        {
+            return;
+        }
+
+        try
+        {
+            if (await client.SettingsAsync("mode", value, lifetime.Token) == 204)
+            {
+                await RefreshStateAsync();
+                return;
+            }
+
+            Notice($"the agent refused the mode change to '{value}'", Bad);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            if (!lifetime.IsCancellationRequested)
+            {
+                Notice("could not reach the agent: " + ex.Message, Bad);
+            }
+        }
     }
 
     /// <summary>Read-only, ask or allow, as a chip that cycles.</summary>
@@ -686,24 +762,10 @@ internal sealed class AgentWindow : Window
         }
     }
 
-    /// <summary>The footer: the approval banner, the notice line, and the composer card.</summary>
+    /// <summary>The footer: the notice line and the composer card, with the session's numbers above it.</summary>
     /// <returns>The footer.</returns>
     private Control Footer()
     {
-        approvalPanel = new Border
-        {
-            IsVisible = false,
-            Background = new SolidColorBrush(Color.Parse("#2a2416")),
-            BorderBrush = Warn,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(12),
-            Child = new StackPanel
-            {
-                Spacing = 8,
-                Children = { approvalText, approvalPreview, DecisionRow() },
-            },
-        };
 
         composer.Watermark = "starting the agent ...";
         composer.AcceptsReturn = true;
@@ -773,7 +835,7 @@ internal sealed class AgentWindow : Window
         {
             Orientation = Orientation.Horizontal,
             Spacing = 6,
-            Children = { Chip(ModeChip()), Chip(ApprovalChip()), Chip(modelText) },
+            Children = { ModeSegmented(), Chip(ApprovalChip()), Chip(modelText) },
         };
         var rightGroup = new StackPanel
         {
@@ -791,11 +853,11 @@ internal sealed class AgentWindow : Window
             BorderBrush = Rule,
             BorderThickness = new Thickness(0, 1, 0, 0),
             Padding = new Thickness(16, 8, 16, 10),
-            Child = new StackPanel { Spacing = 6, Children = { noticeText, approvalPanel, above, card } },
+            Child = new StackPanel { Spacing = 6, Children = { noticeText, above, card } },
         };
     }
 
-    private Control DecisionRow()
+    private StackPanel DecisionRow()
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         row.Children.Add(DecisionButton("Run once", "approve", Good));
@@ -886,11 +948,22 @@ internal sealed class AgentWindow : Window
         approvalButton.Content = approval;
         modelText.Text = state.Model;
 
+        // The active half is painted, the other is not: a segmented control whose halves look the same is a question.
+        Paint(planButton, mode == "plan");
+        Paint(actButton, mode == "act");
+
         // The automation name follows the state, not the label the button was built with: a harness that reads
         // "act" while the header says "plan" is a harness that lies.
         AutomationProperties.SetName(modeButton, $"mode: {mode}");
         AutomationProperties.SetName(approvalButton, $"approval: {approval}");
         AutomationProperties.SetName(tokenText, $"tokens: {tokenText.Text}");
+    }
+
+    private void Paint(Button segment, bool active)
+    {
+        segment.Background = active ? PanelBrush : Brushes.Transparent;
+        segment.Foreground = active ? Ink : Dim;
+        AutomationProperties.SetHelpText(segment, active ? $"{segment.Content}: the mode the next turn runs in" : $"{segment.Content}: switch to this mode");
     }
 
     /// <summary>Repaints the red and green numbers after an edit was counted.</summary>
@@ -1071,19 +1144,18 @@ internal sealed class AgentWindow : Window
             TextWrapping = TextWrapping.Wrap,
         };
 
-        var card = new Border
+        var bodyHost = new Border { Child = body, Margin = new Thickness(0, 0, 0, 0) };
+        var chevron = new TextBlock { Text = "\u25be", Foreground = Dim, FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
+
+        var header = new Button
         {
-            Background = PanelBrush,
-            BorderBrush = Rule,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 8, 10, 8),
-            Margin = new Thickness(0, 4, 0, 2),
-            Child = new StackPanel
+            Content = new StackPanel
             {
-                Spacing = 5,
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
                 Children =
                 {
+                    chevron,
                     new TextBlock
                     {
                         Text = row.Text,
@@ -1092,9 +1164,31 @@ internal sealed class AgentWindow : Window
                         FontSize = 11,
                         TextWrapping = TextWrapping.Wrap,
                     },
-                    body,
                 },
             },
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        };
+
+        AutomationProperties.SetName(header, "tool: " + row.Text);
+        ToolTip.SetTip(header, "collapse or expand this call's output");
+        header.Click += (_, _) =>
+        {
+            bodyHost.IsVisible = !bodyHost.IsVisible;
+            chevron.Text = bodyHost.IsVisible ? "\u25be" : "\u25b8";
+        };
+
+        var card = new Border
+        {
+            Background = PanelBrush,
+            BorderBrush = Rule,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(0, 4, 0, 2),
+            Child = new StackPanel { Spacing = 5, Children = { header, bodyHost } },
         };
 
         transcript.Children.Add(card);
@@ -1181,20 +1275,70 @@ internal sealed class AgentWindow : Window
     }
 
 
+    /// <summary>
+    /// Puts the approval question in the transcript as a card, where Cline puts it.
+    /// </summary>
+    /// <param name="row">The <c>approval_requested</c> row.</param>
+    /// <remarks>
+    /// A card in the flow rather than a banner pinned above the composer: the question belongs to the turn that asked
+    /// it, and a banner that appears somewhere else while the transcript scrolls is a question you can miss. The card
+    /// is held in <see cref="approvalCard"/> so the answer can replace its buttons with the word that was chosen,
+    /// exactly as the panel does.
+    /// </remarks>
     private void ShowApproval(FrameRow row)
     {
         pendingApproval = row.ApprovalId;
         approvalText.Text = row.Text;
         approvalPreview.Text = row.Preview ?? string.Empty;
         approvalPreview.IsVisible = !string.IsNullOrEmpty(row.Preview);
-        approvalPanel.IsVisible = true;
+
+        var actions = DecisionRow();
+        approvalActions = actions;
+
+        approvalCard = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#2a2416")),
+            BorderBrush = Warn,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12),
+            Margin = new Thickness(0, 6, 0, 2),
+            Child = new StackPanel
+            {
+                Spacing = 8,
+                Children = { approvalText, approvalPreview, actions },
+            },
+        };
+
+        AutomationProperties.SetName(approvalCard, "approval requested");
+        transcript.Children.Add(approvalCard);
         ScrollToEnd();
     }
 
     private void HideApproval(string decision)
     {
         pendingApproval = null;
-        approvalPanel.IsVisible = false;
+
+        // The question is answered: keep its words, hide the buttons and append the choice. Rebuilding the card with
+        // the same TextBlocks would throw — a control has one parent — and the first version of this did exactly that.
+        if (approvalCard?.Child is StackPanel stack)
+        {
+            if (approvalActions is not null)
+            {
+                approvalActions.IsVisible = false;
+            }
+
+            stack.Children.Add(new TextBlock
+            {
+                Text = "decision: " + decision,
+                Foreground = Warn,
+                FontSize = 11,
+            });
+
+            approvalCard = null;
+            approvalActions = null;
+        }
+
         Notice("approval: " + decision, Dim);
     }
 

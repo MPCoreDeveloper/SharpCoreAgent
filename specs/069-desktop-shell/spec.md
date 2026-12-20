@@ -6,7 +6,7 @@
 ## What ships (phase A)
 
 - `desktop/SharpCoreAgent.Desktop` — a **cross-platform** window for one workspace, drawn in C# with Avalonia:
-  the transcript, an approval banner, a composer and a status line. It targets `net11.0`, not
+  the transcript, the approval question as a card in it, a composer and a status line. It targets `net11.0`, not
   `net11.0-windows`, and it hosts no webview, so the same binary runs on Windows, macOS and Linux with no page
   to keep in step and no JavaScript in the product.
 - `desktop/SharpCoreAgent.Desktop.slnx` and `desktop/Directory.Packages.props` — the host's own solution and its
@@ -92,6 +92,8 @@ a promise and became a file.
 ## Evidence
 
 - `dotnet build desktop/SharpCoreAgent.Desktop.slnx -c Release`: **0 warnings, 0 errors**.
+- `dotnet test desktop/SharpCoreAgent.Desktop.Tests -c Release`: **40 total, 40 passed, 0 failed** — the frame
+  mapping, the change counter, the workspace list and the failure log, none of which needs a display.
 - `dotnet build SharpCoreAgent.slnx -c Release`: **0 warnings, 0 errors**, and the suite still reports
   **2 438 total, 2 435 passed, 3 deliberate skips, 0 failed** — unchanged, which is what makes FR-007 checkable.
 - Verified by running it on 2026-12-19 and reading the window back through UI Automation rather than by eye. The
@@ -104,6 +106,23 @@ a promise and became a file.
 - The five refusals, each read back from the window and each exiting 2 on close: `unknown option '--nope'`;
   `one workspace per window: '<a>' and '<b>' were both given.`; `there is no directory '<path>'.`;
   `there is no executable '<path>'.`; `--agent needs a path.`
+- The window was then reshaped to Cline's layout and each piece read back the same way: the header is
+  `← → title ⋯` (the arrows walk the stored tasks, the menu holds New window, Reload tasks and Close window); the
+  line above the composer holds `plan|act`, the approval mode and the model on the left and `+N −N · files ·
+  tokens` on the right; the approval question is a **card in the transcript** with its buttons, not a banner
+  elsewhere, and answering it replaces the buttons with `decision: <word>` in the same card; a tool call is a
+  bordered card whose header is a button that folds its output away; and the composer is a card with a disabled
+  `+` and an `↑`.
+- Two wire-name drifts were found by reading the window, both the same bug: `SessionSummary` and then
+  `SessionDetail`/`SessionMessage` serialized PascalCase while the window read camelCase, so the rows were empty.
+  Both records now pin `[property: JsonPropertyName(...)]` and a test asserts the keys, because the third
+  occurrence of this must be caught by the pattern rather than by running the app.
+- A failed close was made diagnosable rather than mysterious: the window logs an unhandled exception, an
+  unobserved task exception and a dispatcher exception to `%TEMP%/sharpcoreagent-desktop.log`, and it logs the
+  reason whenever it is closed, because a window that disappears with nothing on stderr and nothing in the event
+  log is the one failure nobody can reproduce from a screenshot. `FailureLogTests` holds the four properties that
+  make the file worth having (names the failure, appends rather than overwrites, a bare kind still writes, an
+  unwritable path does not throw).
 - Two defects came out of running it, and both are recorded because they are the reason the next phase starts
   here rather than from a blank page: the Skia native mismatch above, and `JsonElement.TryGetInt64` **throwing**
   on `"files":[]` — a `report` frame sends arrays — which ended the event stream silently until FR-005's render

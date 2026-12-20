@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
 
 namespace SharpCoreAgent.Desktop;
 
@@ -18,6 +19,10 @@ internal sealed class App : Application
     {
         RequestedThemeVariant = ThemeVariant.Dark;
         Styles.Add(new FluentTheme());
+
+        // The dispatcher is the one place an exception can end the loop with nothing on the console: log it before
+        // the window disappears, so the next silence has a cause in the file.
+        Dispatcher.UIThread.UnhandledException += (_, e) => Program.Log("dispatcher", e.Exception);
     }
 
     /// <inheritdoc />

@@ -17,6 +17,16 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // A window that vanishes without a word is worse than one that writes down why. Nothing else catches what
+        // Avalonia's dispatcher throws, and an unhandled exception on the UI thread ends the process with no message
+        // when stdout is a file: this is the line that turns that into a file somebody can read.
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("unhandled", e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            Log("unobserved", e.Exception);
+            e.SetObserved();
+        };
+
         var (workspace, agent, error) = ReadArguments(args);
 
         // A refusal is shown where the message is read - in the window - rather than in a modal box that blocks
@@ -38,6 +48,35 @@ internal static class Program
     /// <returns>The builder the host starts.</returns>
     internal static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
+
+    /// <summary>Where a crashed window leaves its last words, so a silence can be read afterwards.</summary>
+    internal static string LogPath { get; } =
+        Path.Combine(Path.GetTempPath(), "sharpcoreagent-desktop.log");
+
+    /// <summary>Appends one failure to <see cref="LogPath"/>; never throws, since it runs while something is wrong.</summary>
+    /// <param name="kind">What kind of failure it was.</param>
+    /// <param name="exception">The exception, if there is one.</param>
+    internal static void Log(string kind, Exception? exception) => Log(kind, exception, LogPath);
+
+    /// <summary>Appends one failure to a named file; never throws, since it runs while something is wrong.</summary>
+    /// <param name="kind">What kind of failure it was.</param>
+    /// <param name="exception">The exception, if there is one.</param>
+    /// <param name="path">Where to append it.</param>
+    internal static void Log(string kind, Exception? exception, string path)
+    {
+        try
+        {
+            File.AppendAllText(
+                path,
+                $"{DateTime.Now:O} {kind}: {exception?.GetType().Name}: {exception?.Message}{Environment.NewLine}{exception?.StackTrace}{Environment.NewLine}");
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
 
     /// <summary>
     /// Reads the two arguments this host has: where to run, and which executable to run.
