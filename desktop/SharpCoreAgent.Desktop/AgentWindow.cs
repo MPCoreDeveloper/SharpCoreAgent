@@ -55,6 +55,7 @@ internal sealed class AgentWindow : Window
     private readonly TextBlock addedText = new() { Text = "+0", Foreground = Good, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock removedText = new() { Text = "-0", Foreground = Bad, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock filesText = new() { Text = "0 files", Foreground = Dim, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock modelText = new() { Text = "starting", Foreground = Dim, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock endpointText = new() { Text = string.Empty, Foreground = Faint, FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
 
     private Border approvalPanel = new();
@@ -63,6 +64,7 @@ internal sealed class AgentWindow : Window
     private string endpoint = string.Empty;
     private string mode = "act";
     private string approval = "ask";
+    private string? shownId;
     private TextBlock? assistant;
     private TextBlock? thinking;
     private long? pendingApproval;
@@ -174,55 +176,133 @@ internal sealed class AgentWindow : Window
     /// <summary>The header: the task title and path on the left, the session's numbers as chips on the right.</summary>
     /// <param name="refusal">Why the launch was refused, when it was.</param>
     /// <returns>The header.</returns>
+    /// <summary>The top bar: back and forward on the left, the task's name in the middle, a menu on the right.</summary>
+    /// <param name="refusal">Why the launch was refused, when it was.</param>
+    /// <returns>The bar.</returns>
+    /// <remarks>
+    /// Cline's header carries no numbers: the arrows walk the task list, the title is the task, and the menu holds the
+    /// actions. The counters and the plan/act switch sit above the composer, where they are read while typing.
+    /// </remarks>
     private Control Header(string? refusal)
     {
-        var titles = new StackPanel
+        var title = new StackPanel
         {
-            Spacing = 2,
-            Children =
-            {
-                new TextBlock { Text = FolderName(workspace), Foreground = Ink, FontSize = 15, FontWeight = FontWeight.SemiBold },
-                refusal is null
-                    ? new TextBlock { Text = workspace, Foreground = Faint, FontSize = 11 }
-                    : new TextBlock { Text = refusal, Foreground = Warn, FontSize = 12, TextWrapping = TextWrapping.Wrap },
-            },
-        };
-
-        var chips = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
+            Spacing = 1,
             VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                Chip(tokenText),
-                Chip(new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 5,
-                    Children = { addedText, removedText },
-                }),
-                Chip(filesText),
-                Chip(endpointText),
-                Chip(ModeChip()),
-                Chip(ApprovalChip()),
-                Chip(NewWindowChip()),
+                new TextBlock { Text = FolderName(workspace), Foreground = Ink, FontSize = 14, FontWeight = FontWeight.SemiBold },
+                refusal is null
+                    ? new TextBlock { Text = workspace, Foreground = Faint, FontSize = 10 }
+                    : new TextBlock { Text = refusal, Foreground = Warn, FontSize = 11, TextWrapping = TextWrapping.Wrap },
             },
         };
 
-        var bar = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(titles, Dock.Left);
-        bar.Children.Add(titles);
-        bar.Children.Add(chips);
+        var left = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                ArrowButton("\u2190", "back: the previous task in the sidebar's list", () => _ = StepTaskAsync(-1)),
+                ArrowButton("\u2192", "forward: the next task in the sidebar's list", () => _ = StepTaskAsync(1)),
+            },
+        };
+
+        var right = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var menu = ArrowButton("\u22ef", "menu: the sidebar's actions, and another window", null);
+        menu.Click += (_, _) => ShowMenu(menu);
+        right.Children.Add(menu);
+
+        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        bar.Children.Add(left);
+        Grid.SetColumn(title, 1);
+        title.Margin = new Thickness(10, 0, 10, 0);
+        bar.Children.Add(title);
+        Grid.SetColumn(right, 2);
+        bar.Children.Add(right);
 
         return new Border
         {
             Background = PanelBrush,
             BorderBrush = Rule,
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(20, 10, 14, 10),
+            Padding = new Thickness(10, 7, 10, 7),
             Child = bar,
         };
+    }
+
+    private Button ArrowButton(string glyph, string tip, Action? click)
+    {
+        var button = new Button
+        {
+            Content = glyph,
+            Foreground = Dim,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(7, 2),
+            FontSize = 13,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        ToolTip.SetTip(button, tip);
+        AutomationProperties.SetHelpText(button, tip);
+
+        if (click is not null)
+        {
+            button.Click += (_, _) => click();
+        }
+
+        return button;
+    }
+
+    /// <summary>The header's menu: what the ellipsis opens.</summary>
+    /// <param name="anchor">The button it drops from.</param>
+    private void ShowMenu(Button anchor)
+    {
+        var flyout = new MenuFlyout();
+
+        var another = new MenuItem { Header = "New window" };
+        another.Click += (_, _) => (Application.Current as App)?.NewWindow();
+
+        var refresh = new MenuItem { Header = "Reload tasks" };
+        refresh.Click += (_, _) => _ = RefreshSessionsAsync();
+
+        var close = new MenuItem { Header = "Close window" };
+        close.Click += (_, _) => Close();
+
+        flyout.Items.Add(another);
+        flyout.Items.Add(refresh);
+        flyout.Items.Add(new Separator());
+        flyout.Items.Add(close);
+        flyout.ShowAt(anchor);
+    }
+
+    /// <summary>Walks the stored task list, which is what the header's arrows do.</summary>
+    /// <param name="delta">-1 for the previous task, 1 for the next.</param>
+    private async Task StepTaskAsync(int delta)
+    {
+        if (stored.Count == 0)
+        {
+            await RefreshSessionsAsync();
+        }
+
+        if (stored.Count == 0)
+        {
+            Notice("no stored tasks in this workspace yet", Dim);
+            return;
+        }
+
+        var index = stored.ToList().FindIndex(session => session.Id == shownId);
+        var next = index < 0 ? 0 : Math.Clamp(index + delta, 0, stored.Count - 1);
+        await OpenStoredAsync(stored[next].Id);
     }
 
     private Border Chip(Control content, string? tip = null)
@@ -485,6 +565,7 @@ internal sealed class AgentWindow : Window
         transcript.Children.Clear();
         assistant = null;
         thinking = null;
+        shownId = stored.Id;
 
         Add($"history: {stored.Title}", Faint);
         Add($"{stored.Model} · {stored.Id} · read only - the turn below this line is the live one", Faint);
@@ -639,21 +720,42 @@ internal sealed class AgentWindow : Window
 
         var send = new Button
         {
-            Content = "Send",
+            Content = "\u2191",
             Background = Accent,
             Foreground = Brushes.White,
             BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(7),
-            Padding = new Thickness(14, 7),
-            Margin = new Thickness(0, 0, 8, 8),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(11, 4),
+            FontSize = 15,
+            Margin = new Thickness(0, 0, 6, 6),
             VerticalAlignment = VerticalAlignment.Bottom,
-            FontSize = 12,
         };
+        AutomationProperties.SetName(send, "Send");
+        ToolTip.SetTip(send, "send (Enter); Shift+Enter is a new line");
         send.Click += (_, _) => _ = SendAsync();
 
-        var field = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        // The plus is where Cline's attach button is. Attachments arrive with P1's composer, so it says so instead of
+        // opening something that does not exist.
+        var attach = new Button
+        {
+            Content = "+",
+            Background = Brushes.Transparent,
+            Foreground = Dim,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(9, 4),
+            FontSize = 15,
+            Margin = new Thickness(4, 0, 0, 6),
+            VerticalAlignment = VerticalAlignment.Bottom,
+            IsEnabled = false,
+        };
+        AutomationProperties.SetName(attach, "attach");
+        ToolTip.SetTip(attach, "attachments arrive with the composer round (P1)");
+
+        var field = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        field.Children.Add(attach);
+        Grid.SetColumn(composer, 1);
         field.Children.Add(composer);
-        Grid.SetColumn(send, 1);
+        Grid.SetColumn(send, 2);
         field.Children.Add(send);
 
         var card = new Border
@@ -665,21 +767,31 @@ internal sealed class AgentWindow : Window
             Child = field,
         };
 
-        var caption = new TextBlock
+        // The row Cline puts directly above the composer: what the session is, and how much of it is spent.
+        var above = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(2, 0, 2, 0) };
+        var leftGroup = new StackPanel
         {
-            Text = "Ask a question or make a change",
-            Foreground = Faint,
-            FontSize = 10,
-            Margin = new Thickness(2, 0, 0, 0),
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { Chip(ModeChip()), Chip(ApprovalChip()), Chip(modelText) },
         };
+        var rightGroup = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { Chip(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Children = { addedText, removedText } }), Chip(filesText), Chip(tokenText) },
+        };
+        above.Children.Add(leftGroup);
+        Grid.SetColumn(rightGroup, 2);
+        above.Children.Add(rightGroup);
 
         return new Border
         {
             Background = Page,
             BorderBrush = Rule,
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(16, 10, 16, 12),
-            Child = new StackPanel { Spacing = 8, Children = { noticeText, approvalPanel, caption, card } },
+            Padding = new Thickness(16, 8, 16, 10),
+            Child = new StackPanel { Spacing = 6, Children = { noticeText, approvalPanel, above, card } },
         };
     }
 
@@ -772,6 +884,7 @@ internal sealed class AgentWindow : Window
 
         modeButton.Content = mode;
         approvalButton.Content = approval;
+        modelText.Text = state.Model;
 
         // The automation name follows the state, not the label the button was built with: a harness that reads
         // "act" while the header says "plan" is a harness that lies.
@@ -884,8 +997,7 @@ internal sealed class AgentWindow : Window
                     break;
 
                 case RowKind.Tool:
-                    Add(row.Text, Accent, Mono);
-                    toolOutput[row.CallId ?? string.Empty] = Add(string.Empty, Dim, Mono);
+                    AddToolCard(row);
                     changes.Add(row.Change);
                     UpdateChanges();
                     break;
@@ -938,6 +1050,57 @@ internal sealed class AgentWindow : Window
         }
     }
 
+
+    /// <summary>
+    /// Draws a tool call as Cline draws it: a bordered card with the call in its header and the output in its body.
+    /// </summary>
+    /// <param name="row">The <c>tool_started</c> row.</param>
+    /// <remarks>
+    /// A card rather than a run of coloured lines because a tool call has two kinds of text — what was asked and what
+    /// came back — and a transcript where both are the same shade of grey is a transcript nobody can skim. The body is
+    /// kept in <see cref="toolOutput"/> so the output deltas append to it in place.
+    /// </remarks>
+    private void AddToolCard(FrameRow row)
+    {
+        var body = new TextBlock
+        {
+            Text = string.Empty,
+            Foreground = Dim,
+            FontFamily = Mono,
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+        };
+
+        var card = new Border
+        {
+            Background = PanelBrush,
+            BorderBrush = Rule,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(0, 4, 0, 2),
+            Child = new StackPanel
+            {
+                Spacing = 5,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = row.Text,
+                        Foreground = Accent,
+                        FontFamily = Mono,
+                        FontSize = 11,
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                    body,
+                },
+            },
+        };
+
+        transcript.Children.Add(card);
+        toolOutput[row.CallId ?? string.Empty] = body;
+        ScrollToEnd();
+    }
 
     private async Task SendAsync()
     {
