@@ -72,6 +72,11 @@ counts that match the files.
    recorded as `skipped` with a reason and the run still exits 0.
 4. **Given** an index built by an older parser version, **When** the workspace is opened, **Then** the
    index is rebuilt rather than mis-queried.
+5. **Given** an index file that is damaged, **When** `sharpcoreagent index --rebuild` runs, **Then** the file is
+   renamed to `sharpcoreagent.scdb.corrupt-<utc>` and the workspace is indexed from nothing in one run when the
+   damage lets go of the file — a file that is not a database at all, or one whose manifest is damaged past the
+   point the engine can read it with the handle in this repository's cache — and otherwise the run names the file
+   and says to delete it. The command that repairs indexes must not fail silently on a damaged index.
 
 ---
 
@@ -305,6 +310,37 @@ the edit and zero stale files; then assert a no-op start costs under the budget.
   and identifiers; a Roslyn extractor is a later, separately justified dependency behind the same port.
 - Tools remain the only door to the machine (Principle II): the agent reaches the index through tools,
   never by the loop opening the database.
+
+## Repairing a damaged index
+
+The index is derived data, so the only repair that matters is "throw it away and build it again" — and that is exactly
+what `--rebuild` did not do, because it opened the file it was about to replace. On 2026-12-19 an interrupted write left
+`sharpcoreagent.scdb` with a valid four-byte header and a JSON manifest that was cut in half; `serve` then died on every
+start with `error: ',' is an invalid start of a value`, and `index --rebuild` — the one command every message points
+at — failed on the same bytes, because `SingleFileTable.EnsureCacheLoaded` reads the manifest before any row is emptied.
+
+Three facts about the engine decide the shape of the repair:
+
+1. Opening is lazy. `OpenOrCreate` and `EnsureCreated` accept a damaged file; the first `DELETE` is where the manifest
+   is read and where the damage surfaces.
+2. The four bytes `SCDB` are the format's own first bytes, so "is this one of our files" needs no engine at all.
+3. Damage that surfaces *on the open* leaves the engine holding the handle, and nothing in that process can then rename
+   the file. Damage that surfaces *on the first statement* leaves the handle in this repository's cache, which
+   `IndexHandleCache.CloseAll` can take back, so the rename works.
+
+So `SharpCoreDbIndexMaintainer.RebuildAsync` asks two questions in order — do these four bytes say this is a database,
+and does the first write succeed — and renames the file aside
+(`sharpcoreagent.scdb.corrupt-<yyyyMMddTHHmmssZ>`, kept rather than deleted) when either answer is no, then builds from
+the workspace. The report names where the damaged file went. When the engine will not let go, the message names the file
+and says to delete it: that is the one case a command cannot finish, because a second run leaks a second handle and
+fails identically — the rule is written down here so nobody "fixes" it with a retry loop or a `GC.Collect`, both of which
+the house rules forbid anyway.
+
+Verified on 2026-12-20 with the real 106 000 384-byte damaged file that started this — the one whose manifest was cut in
+half, which is the case above that the cache can release: `index --rebuild` indexed the workspace in one run, reported
+`state fresh`, and left `sharpcoreagent.scdb.corrupt-20261220T144401Z` beside the new 6 369 280-byte database.
+`IndexCommandTests` holds the four cases — repair of a file that is not a database, the file to delete when the engine
+will not release it, the plain command's hint, and the `SCDB` magic the recovery path reads.
 
 
 

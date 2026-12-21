@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
 using SharpCoreAgent.Domain;
 using SharpCoreAgent.Domain.Index;
 using SharpCoreAgent.Indexing.Extraction;
@@ -37,6 +38,14 @@ internal sealed class SharpCoreDbIndexMaintainer : ICodeIndexMaintainer, IAsyncD
 
     /// <summary>The budget a rebuild runs under; a rebuild finishes the workspace or reports itself incomplete.</summary>
     private static readonly TimeSpan RebuildBudget = TimeSpan.FromHours(1);
+
+    /// <summary>The four bytes every SharpCoreDB file starts with; a file without them is not one of its files.</summary>
+    /// <remarks>
+    /// Read from a freshly built index rather than from the engine's documentation, and asserted by
+    /// <c>IndexRebuildRecoveryTests</c>: if a future engine changes these bytes, that test fails before a rebuild
+    /// starts mistaking a good index for a damaged one.
+    /// </remarks>
+    private static readonly byte[] DatabaseHeader = "SCDB"u8.ToArray();
 
     /// <summary>The most verification lines one result carries.</summary>
     private const int MaxDetails = 50;
@@ -195,6 +204,12 @@ internal sealed class SharpCoreDbIndexMaintainer : ICodeIndexMaintainer, IAsyncD
     /// The tables are emptied rather than the file deleted: another process may hold a handle on the database,
     /// and on Windows that handle is what makes a delete-and-recreate fail while an ordinary delete of every row
     /// succeeds. Everything a rebuild needs — the schema, the seed rows and the counters — survives.
+    /// <para>
+    /// The one file that cannot be emptied is one that cannot be opened, which is why the rebuild asks that question
+    /// first and moves a damaged database aside instead of failing on it. A rebuild exists to produce a working index
+    /// from source; refusing to work because the old index is broken is the one answer that helps nobody. The moved
+    /// file is left on disk and named in the report, so the damage is still there to look at.
+    /// </para>
     /// </remarks>
     public ValueTask<IndexBuildReport> RebuildAsync(CancellationToken cancellationToken) =>
         RebuildAsync(IndexBudgetClock.WallClock, cancellationToken);
@@ -211,8 +226,41 @@ internal sealed class SharpCoreDbIndexMaintainer : ICodeIndexMaintainer, IAsyncD
 
         try
         {
-            ClearRows();
+            var quarantined = QuarantineIfNotADatabase();
+
+            try
+            {
+                ClearRows();
+            }
+            catch (Exception ex) when (IsDamage(ex))
+            {
+                // A header can be intact while the manifest inside it is not, which is exactly how this repository's
+                // index died: the first write is where the engine notices, so the first write is where this recovers.
+                quarantined = Quarantine();
+
+                try
+                {
+                    ClearRows();
+                }
+                catch (Exception again) when (!IsFatal(again))
+                {
+                    throw new IndexUnreadableException(
+                        $"the index at {_paths.DatabasePath} could not be rebuilt even after the damaged file was moved to {quarantined} ({again.Message}).",
+                        again);
+                }
+            }
+
             var report = await BuildAsync(started, RebuildBudget, clock, cancellationToken).ConfigureAwait(false);
+
+            if (quarantined is not null)
+            {
+                // A receipt rather than a silent recovery: the developer who had a corrupt index wants to know where
+                // it went, and the one who did not want it gone reads the same line as a fact about their disk.
+                report = report with
+                {
+                    Notes = [.. report.Notes, $"the unreadable index was moved to {quarantined}"],
+                };
+            }
 
             // A rebuild is the one command that empties every table before filling it, which is also what leaves the
             // most pages behind: `index --rebuild` on this repository reclaims 714.6 MiB of a 787.9 MiB file in 0.6 s
@@ -227,6 +275,115 @@ internal sealed class SharpCoreDbIndexMaintainer : ICodeIndexMaintainer, IAsyncD
             ReleaseWriter();
         }
     }
+
+    /// <summary>
+    /// Moves an index file that is not a database at all out of the way, so the rebuild starts from nothing.
+    /// </summary>
+    /// <returns>The path the damaged file was moved to, or <see langword="null"/> when nothing was moved.</returns>
+    /// <remarks>
+    /// The question is answered by four bytes, not by the engine. Opening a damaged file is what the engine cannot do
+    /// gracefully — it throws while the handle is still held, and that leaked handle is what makes the file impossible
+    /// to move on Windows, which made the first version of this method fail on the very file it was meant to repair.
+    /// The format's own first four bytes are read instead, and a file that does not start with them is not one of
+    /// <em>its</em> files, whatever else it is. Nothing is lost by moving it: an index is derived data, and the moved
+    /// file is kept beside the new one rather than deleted.
+    /// <para>
+    /// A file that <em>does</em> start like a database is left alone here even when its pages are damaged, because
+    /// guessing past a valid header is how a recovery path starts eating good indexes. That case still fails — with a
+    /// message naming the file and the one command that builds a new one.
+    /// </para>
+    /// </remarks>
+    private string? QuarantineIfNotADatabase()
+    {
+        if (!_paths.DatabaseExists || StartsLikeADatabase())
+        {
+            return null;
+        }
+
+        return Quarantine();
+    }
+
+    /// <summary>
+    /// Moves the index file aside, whatever is wrong with it, and says where it went.
+    /// </summary>
+    /// <returns>The path the old file now has.</returns>
+    /// <exception cref="IndexUnreadableException">The file could not be moved, which is not a damage this can repair.</exception>
+    /// <remarks>
+    /// The cached handle is closed first: a build earlier in this process holds an open database, and on Windows an
+    /// open handle is what makes a rename fail. Keep the file rather than delete it — it is the only evidence of what
+    /// went wrong, and a rebuild that can be re-run costs a minute while a lost post-mortem costs an afternoon.
+    /// </remarks>
+    private string Quarantine()
+    {
+        IndexHandleCache.CloseAll(_paths);
+
+        var moved = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{_paths.DatabasePath}.corrupt-{DateTime.UtcNow:yyyyMMdd'T'HHmmss'Z'}");
+
+        try
+        {
+            File.Move(_paths.DatabasePath, moved, overwrite: true);
+            return moved;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The engine keeps the handle it was using when it refuses to read a file, so nothing in this process can
+            // rename it — and the handle dies with the process, which means a second run would leak a second handle
+            // and fail the same way. Retrying is therefore not a recovery; naming the file and what to do with it is.
+            throw new IndexUnreadableException(
+                $"the index at {_paths.DatabasePath} is damaged and this process cannot release it ({ex.Message}). Delete that file and run `sharpcoreagent index --rebuild` to build a new one.",
+                ex);
+        }
+    }
+
+    /// <summary>
+    /// Says whether an exception is a damaged index, which is the only failure a rebuild can repair.
+    /// </summary>
+    /// <param name="exception">What was thrown while emptying the tables.</param>
+    /// <returns><see langword="true"/> when the file's own content is the problem.</returns>
+    /// <remarks>
+    /// The engine reads a table's manifest lazily, so damage surfaces as a JSON parser refusing the bytes it found —
+    /// the shape this repository actually hit. A full disk, a locked file or an argument error are none of those, and
+    /// each of them would keep failing after a move, so they are not treated as damage.
+    /// </remarks>
+    private static bool IsDamage(Exception exception) =>
+        exception is IndexUnreadableException or JsonException or InvalidDataException or EndOfStreamException;
+
+    /// <summary>
+    /// Reads the first bytes of the index file and says whether they are the engine's.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when the file starts like a SharpCoreDB file, and also when it cannot be read at all:
+    /// an unreadable file is not evidence that the file is not a database.
+    /// </returns>
+    private bool StartsLikeADatabase()
+    {
+        try
+        {
+            using var stream = File.OpenRead(_paths.DatabasePath);
+            Span<byte> header = stackalloc byte[4];
+            return stream.Read(header) < header.Length || header.SequenceEqual(DatabaseHeader);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Locked by another process, or unreadable for a reason this method cannot fix: either way, not a licence
+            // to move somebody's file.
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Tells the failures a rebuild must not try to recover from the ones it can.
+    /// </summary>
+    /// <param name="exception">What was thrown while opening the index.</param>
+    /// <returns><see langword="true"/> when the caller has to see the exception untouched.</returns>
+    /// <remarks>
+    /// A cancelled rebuild is a person pressing Ctrl+C, and running out of memory is not a damaged file: moving the
+    /// index aside for either would destroy a good index in the middle of a failure that has nothing to do with it.
+    /// </remarks>
+    private static bool IsFatal(Exception exception) =>
+        exception is OperationCanceledException or OutOfMemoryException or StackOverflowException or AccessViolationException;
 
     /// <inheritdoc />
     public ValueTask DisposeAsync()
@@ -274,9 +431,8 @@ internal sealed class SharpCoreDbIndexMaintainer : ICodeIndexMaintainer, IAsyncD
         var buildId = IndexBuildId.NewId();
 
         _paths.EnsureDirectoryCreated();
-        using var lease = IndexHandleCache.Acquire(_paths, _encryptionPassword, createIfMissing: true);
+        using var lease = OpenForBuild();
         var database = lease.Database.Database;
-        IndexSchema.EnsureCreated(database, _paths);
 
         // Rows current with their file can still be stale with the code: a parser or analyzer contract this build
         // does not share means the stored passages were derived by rules it would not reproduce, and an
@@ -324,12 +480,42 @@ internal sealed class SharpCoreDbIndexMaintainer : ICodeIndexMaintainer, IAsyncD
     /// </summary>
     private void ClearRows()
     {
-        using var lease = IndexHandleCache.Acquire(_paths, _encryptionPassword, createIfMissing: true);
+        using var lease = OpenForBuild();
         var database = lease.Database.Database;
-        IndexSchema.EnsureCreated(database, _paths);
 
         database.ExecuteBatchSQL(ClearStatements);
         _reader.InvalidateStatus();
+    }
+
+    /// <summary>
+    /// Opens the database to write to it, saying which command repairs a file that will not open.
+    /// </summary>
+    /// <returns>The lease, which the caller disposes.</returns>
+    /// <remarks>
+    /// The engine's own message for a damaged file is a JSON parser complaining about a byte position, which names the
+    /// symptom and not the cure. Everything else about the failure is kept — the original is the inner exception — and
+    /// only the sentence a person can act on is added.
+    /// </remarks>
+    private IndexHandleLease OpenForBuild()
+    {
+        IndexHandleLease? lease = null;
+        try
+        {
+            lease = IndexHandleCache.Acquire(_paths, _encryptionPassword, createIfMissing: true);
+
+            // The engine opens lazily: a file whose header is intact but whose interior is not throws here, on the
+            // first statement, and not on the open. Asking for the schema is what makes this call the one that finds
+            // out whether the file can be used at all.
+            IndexSchema.EnsureCreated(lease.Database.Database, _paths);
+            return lease;
+        }
+        catch (Exception ex) when (!IsFatal(ex))
+        {
+            lease?.Dispose();
+            throw new IndexUnreadableException(
+                $"the index at {_paths.DatabasePath} cannot be read ({ex.Message}). Delete that file and run `sharpcoreagent index --rebuild` to build a new one.",
+                ex);
+        }
     }
 
     /// <summary>

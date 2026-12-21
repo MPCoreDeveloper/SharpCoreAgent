@@ -340,6 +340,106 @@ public sealed class IndexCommandTests
             phase => Assert.True(phase.GetProperty("nested").GetBoolean()));
     }
 
+    [Fact]
+    public async Task ARebuildRepairsAnIndexItCannotRead()
+    {
+        using var sandbox = ToolTestWorkspace.Create();
+        WriteCorpus(sandbox);
+
+        var (built, _, _) = await RunAsync(sandbox, "index");
+        Assert.Equal(ExitCodes.Success, built);
+
+        // The shape the repository saw in December 2026: a build was interrupted mid-write and the file's first byte
+        // is no longer the header the engine expects.
+        var database = Path.Combine(sandbox.Root, ".sharpcoreagent", "index", "sharpcoreagent.scdb");
+        await File.WriteAllTextAsync(
+            database,
+            "{, and then the rest of the file was cut off",
+            TestContext.Current.CancellationToken);
+
+        var (exitCode, output, error) = await RunAsync(sandbox, "index", "--rebuild");
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.Empty(error);
+        Assert.Contains("state       fresh", output, StringComparison.Ordinal);
+        Assert.Contains("the unreadable index was moved to", output, StringComparison.Ordinal);
+
+        // Moved, not deleted: the damaged file is the only evidence of what went wrong, and the report named it.
+        var quarantined = Directory.GetFiles(Path.GetDirectoryName(database)!, "sharpcoreagent.scdb.corrupt-*");
+        var kept = Assert.Single(quarantined);
+        Assert.Contains(
+            "{, and then the rest of the file was cut off",
+            await File.ReadAllTextAsync(kept, TestContext.Current.CancellationToken),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task APlainIndexOnAnUnreadableFileSaysWhichCommandRepairsIt()
+    {
+        using var sandbox = ToolTestWorkspace.Create();
+        var directory = Path.Combine(sandbox.Root, ".sharpcoreagent", "index");
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(
+            Path.Combine(directory, "sharpcoreagent.scdb"),
+            "{, and then the rest of the file was cut off",
+            TestContext.Current.CancellationToken);
+
+        var (exitCode, _, error) = await RunAsync(sandbox, "index");
+
+        Assert.Equal(ExitCodes.IndexUnavailable, exitCode);
+        Assert.Contains("cannot be read", error, StringComparison.Ordinal);
+
+        // The engine's own message is a JSON parser's: it says where, and nothing about what to do. The hint is the
+        // sentence that turns a stack trace into the one command that repairs it.
+        Assert.Contains("`sharpcoreagent index --rebuild`", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AFreshIndexStartsWithTheMagicTheRecoveryPathReads()
+    {
+        using var sandbox = ToolTestWorkspace.Create();
+        WriteCorpus(sandbox);
+
+        var (exitCode, _, _) = await RunAsync(sandbox, "index");
+        Assert.Equal(ExitCodes.Success, exitCode);
+
+        var database = Path.Combine(sandbox.Root, ".sharpcoreagent", "index", "sharpcoreagent.scdb");
+        var header = new byte[4];
+        await using (var stream = File.OpenRead(database))
+        {
+            Assert.Equal(4, await stream.ReadAsync(header, TestContext.Current.CancellationToken));
+        }
+
+        // The rebuild's recovery path decides "is this a database" from these four bytes instead of asking the
+        // engine, because the engine leaks its handle when it refuses to open a file. If a future engine renames its
+        // magic, this fails here - before a rebuild can mistake a good index for a damaged one.
+        Assert.Equal("SCDB"u8.ToArray(), header);
+    }
+
+    [Fact]
+    public async Task ARebuildNamesTheFileToDeleteWhenItCannotReleaseIt()
+    {
+        using var sandbox = ToolTestWorkspace.Create();
+        WriteCorpus(sandbox);
+
+        var (built, _, _) = await RunAsync(sandbox, "index");
+        Assert.Equal(ExitCodes.Success, built);
+
+        // Damage the inside of the file rather than its first byte: the engine opens it happily, trips over the
+        // manifest, and keeps the handle it was using, so nothing in this process can rename the file. Run again would
+        // leak a second handle and fail identically, so the honest answer is the file's path and the word "delete".
+        var database = Path.Combine(sandbox.Root, ".sharpcoreagent", "index", "sharpcoreagent.scdb");
+        var bytes = await File.ReadAllBytesAsync(database, TestContext.Current.CancellationToken);
+        Array.Fill(bytes, (byte)'{', 64, 1024);
+        await File.WriteAllBytesAsync(database, bytes, TestContext.Current.CancellationToken);
+
+        var (exitCode, _, error) = await RunAsync(sandbox, "index", "--rebuild");
+
+        Assert.Equal(ExitCodes.IndexUnavailable, exitCode);
+        Assert.Contains("Delete that file", error, StringComparison.Ordinal);
+        Assert.Contains("`sharpcoreagent index --rebuild`", error, StringComparison.Ordinal);
+    }
+
     private static void WriteCorpus(ToolTestWorkspace sandbox)
     {
         sandbox.Write(
