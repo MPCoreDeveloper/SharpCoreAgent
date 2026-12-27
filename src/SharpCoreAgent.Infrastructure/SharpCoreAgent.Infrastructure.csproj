@@ -12,6 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="Svg.Skia" />
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" />

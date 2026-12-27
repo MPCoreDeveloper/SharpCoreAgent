@@ -1158,3 +1158,11 @@ SharpCoreAgent.Domain.GitIgnoreMatcher.LoadFrom(string! directory) -> void
 static SharpCoreAgent.Domain.GitIgnoreMatcher.For(string! root) -> SharpCoreAgent.Domain.GitIgnoreMatcher!
 const SharpCoreAgent.Domain.Tools.ToolNames.NodeVerify = "node_verify" -> string!
 const SharpCoreAgent.Domain.Tools.ToolNames.PythonVerify = "python_verify" -> string!
+SharpCoreAgent.Domain.Text.FragmentCandidate
+SharpCoreAgent.Domain.Text.FragmentCandidate.Excerpt.get -> string!
+SharpCoreAgent.Domain.Text.FragmentCandidate.FragmentCandidate(int line, double similarity, string! excerpt) -> void
+SharpCoreAgent.Domain.Text.FragmentCandidate.Line.get -> int
+SharpCoreAgent.Domain.Text.FragmentCandidate.Similarity.get -> double
+SharpCoreAgent.Domain.Text.FragmentDiagnosis
+const SharpCoreAgent.Domain.Text.FragmentDiagnosis.MinimumSimilarity = 0.6 -> double
+static SharpCoreAgent.Domain.Text.FragmentDiagnosis.Nearest(string! text, string! find, double minimum = 0.6) -> SharpCoreAgent.Domain.Text.FragmentCandidate?

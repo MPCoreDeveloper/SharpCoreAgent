@@ -167,12 +167,7 @@ public sealed class ReplaceInFileTool : ITool, IToolPreview
 
             if (matches.Count == 0)
             {
-                return (
-                    null,
-                    string.Concat(
-                        label,
-                        $"the find text does not appear in '{relative}'. It was tried verbatim, then with the file's line endings, then without trailing whitespace, then without indentation; read the file and copy the fragment as it is."),
-                    false);
+                return (null, string.Concat(label, NotFound(relative, text, block.Find)), false);
             }
 
             if (matches.Count > 1 && !block.All)
@@ -198,9 +193,56 @@ public sealed class ReplaceInFileTool : ITool, IToolPreview
                 false);
         }
 
+        // The last look before the write: a C# file the edit would break is refused, with the parser's own words. Only
+        // files this build can parse are checked, and only for errors the edit introduces.
+        if (relative.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+            && CSharpSyntaxGate.NewErrors(relative, original, text) is { Count: > 0 } syntaxErrors)
+        {
+            return (null, BrokenSyntax(relative, syntaxErrors), false);
+        }
+
         return (new EditRequest(fullPath, relative, original, text, applied, snapshots), null, false);
     }
 
+
+    /// <summary>
+    /// Says a fragment was not found, and where the closest thing to it is.
+    /// </summary>
+    /// <param name="relative">The path shown to the model.</param>
+    /// <param name="text">The file's text as the fragment was looked for.</param>
+    /// <param name="find">The fragment that was not found.</param>
+    /// <returns>The message for the tool result.</returns>
+    /// <remarks>
+    /// The ladder forgives layout, so a miss is a real difference: a wrong identifier, a line the model remembered that
+    /// is not there, a block it half-recalled. Naming the closest window turns that into one correction instead of a
+    /// re-read of the file, and it is the only place a similarity score appears in this tool — as a diagnosis that is
+    /// never applied.
+    /// </remarks>
+    private static string NotFound(string relative, string text, string find)
+    {
+        const string Because = "It was tried verbatim, then with the file's line endings, then without trailing whitespace, then without indentation.";
+
+        if (FragmentDiagnosis.Nearest(text, find) is not { } near)
+        {
+            return $"the find text does not appear in '{relative}'. {Because} Read the file and copy the fragment as it is.";
+        }
+
+        var percent = Math.Round(near.Similarity * 100);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"the find text does not appear in '{relative}'. The closest place is line {near.Line} ({percent:F0}% similar):{Environment.NewLine}{near.Excerpt}{Environment.NewLine}Copy what is there instead of what you expected.{Because}");
+    }
+
+    /// <summary>
+    /// Says an edit would leave a C# file unparsable, and names the diagnostics that would.
+    /// </summary>
+    /// <param name="relative">The path shown to the model.</param>
+    /// <param name="errors">One line per new syntax error.</param>
+    /// <returns>The message for the tool result.</returns>
+    private static string BrokenSyntax(string relative, IReadOnlyList<string> errors) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"refused: the edit would leave '{relative}' with {errors.Count} new syntax error(s), and nothing was written:{Environment.NewLine}{string.Join(Environment.NewLine, errors.Select(error => "  " + error))}{Environment.NewLine}Fix the braces, quotes or parentheses in the fragment, or use write_file if the file is meant to be temporarily unparsable.");
 
     /// <summary>
     /// Reads the fragments to replace, from the single form or the list form.
