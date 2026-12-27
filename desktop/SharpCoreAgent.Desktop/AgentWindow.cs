@@ -600,14 +600,7 @@ internal sealed class AgentWindow : Window
         }
     }
 
-    /// <summary>
-    /// Opens a stored session read-only in the transcript area.
-    /// </summary>
-    /// <remarks>
-    /// Viewing is not resuming: the live session in this window keeps running, the composer still sends to it, and the
-    /// first thing the transcript says is whose past it is showing. A resume button that seeded a new session from the
-    /// snapshot would be a different feature and it is not built, so this says "read only" rather than pretending.
-    /// </remarks>
+    /// <summary>Reads one stored session and puts it in the transcript area.</summary>
     /// <param name="id">The session id from the sidebar.</param>
     private async Task OpenStoredAsync(string id)
     {
@@ -625,7 +618,7 @@ internal sealed class AgentWindow : Window
                 return;
             }
 
-            ShowStored(stored);
+            ShowStored(stored, resumed: false);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
         {
@@ -636,15 +629,55 @@ internal sealed class AgentWindow : Window
         }
     }
 
-    private void ShowStored(StoredTranscript stored)
+    /// <summary>
+    /// Opens a stored session in the transcript area: read-only, or as the conversation this window now continues.
+    /// </summary>
+    /// <remarks>
+    /// Viewing is not resuming, and the two are drawn differently on purpose. A viewed transcript says "read only" and
+    /// says that what the composer sends goes to the live session, because that is true; a resumed one is the live
+    /// session, so it says so and drops the warning. The Resume button exists because reading a task you cannot continue
+    /// is half a feature, and the endpoint behind it is <c>POST /api/sessions/{id}/resume</c>.
+    /// </remarks>
+    /// <param name="stored">The transcript to draw.</param>
+    /// <param name="resumed">Whether this session is now the live one.</param>
+    private void ShowStored(StoredTranscript stored, bool resumed)
     {
         transcript.Children.Clear();
         assistant = null;
         thinking = null;
-        shownId = stored.Id;
+        shownId = resumed ? null : stored.Id;
 
         Add($"history: {stored.Title}", Faint);
-        Add($"{stored.Model} · {stored.Id} · read only - the turn below this line is the live one", Faint);
+        Add(
+            resumed
+                ? $"{stored.Model} · {stored.Id} · resumed - what you send now continues this session"
+                : $"{stored.Model} · {stored.Id} · read only - the turn below this line is the live one",
+            Faint);
+
+        if (!resumed)
+        {
+            var resume = new Button
+            {
+                Content = "Resume this session",
+                FontSize = 11,
+                Padding = new Thickness(10, 3),
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(6),
+                Background = Accent,
+                Foreground = Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Left,
+            };
+
+            AutomationProperties.SetName(resume, "resume: " + stored.Id);
+            ToolTip.SetTip(resume, "continue this stored task in this window");
+            resume.Click += (_, _) => _ = ResumeAsync(stored.Id);
+
+            transcript.Children.Add(new Border
+            {
+                Margin = new Thickness(0, 2, 0, 6),
+                Child = resume,
+            });
+        }
 
         foreach (var message in stored.Messages)
         {
@@ -678,8 +711,50 @@ internal sealed class AgentWindow : Window
             }
         }
 
-        Notice($"showing {stored.Id} read only; what you send from here goes to the live session", Dim);
+        Notice(
+            resumed
+                ? $"resumed {stored.Id}: what you send from here continues that session"
+                : $"showing {stored.Id} read only; what you send from here goes to the live session",
+            resumed ? Good : Dim);
         ScrollToEnd();
+    }
+
+    /// <summary>Asks the agent to continue a stored session, and says which of the three answers came back.</summary>
+    /// <param name="id">The session id the viewer is showing.</param>
+    /// <remarks>
+    /// The agent is the one that decides: it may refuse because the model in the file needs a key this machine lacks, or
+    /// because the snapshot belongs to another workspace. Those sentences travel back over loopback and are shown as
+    /// given, because a window that paraphrased them would be guessing about keys it cannot see.
+    /// </remarks>
+    private async Task ResumeAsync(string id)
+    {
+        if (client is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var answer = await client.ResumeAsync(id, lifetime.Token);
+
+            if (answer.Transcript is { } resumed)
+            {
+                ShowStored(resumed, resumed: true);
+                await RefreshStateAsync();
+                return;
+            }
+
+            Notice(
+                answer.Error ?? $"that session is no longer in the archive: {id}",
+                answer.Error is null ? Bad : Warn);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            if (!lifetime.IsCancellationRequested)
+            {
+                Notice("could not resume that session: " + ex.Message, Bad);
+            }
+        }
     }
 
     /// <summary>Replaces the TASKS list with the sessions the workspace has stored.</summary>

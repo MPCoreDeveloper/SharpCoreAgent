@@ -1,7 +1,36 @@
 # Feature Specification: Task history
 
 **Feature**: `065-task-history`
-**Status**: implemented 2026-12-20 for list, show, export, `GET /api/sessions` and the sidebar's read-only viewer; the resume picker, fork and archive search are not built
+**Status**: implemented 2026-12-20 for list, show, export, `GET /api/sessions`, the sidebar's viewer and **resume**;
+fork, archive search and JSON export are not built
+
+## What ships (slice 2: resume)
+
+- `POST /api/sessions/{id}/resume` on the `serve` listener — makes a stored session the live one, so a window can stop
+  reading a task and start continuing it. Answers `200` with the transcript it now continues, `409` with the agent's
+  reason when the session exists but cannot be continued here, and `404` when the id is not in the archive. It takes the
+  turn gate, so a conversation is never replaced underneath a turn that is reading it.
+- `SessionResume` (`src/SharpCoreAgent.Cli/Serve/`) — the part that decides: it reads the snapshot through
+  `ISessionStore`, refuses a snapshot recorded in another workspace by name, resolves the model the *file* names
+  (`ModelCatalog.DescriptorFor`), refuses with the credential sentence when this machine cannot reach it, and then hands
+  a `AgentSession.FromSnapshot` to the command, which swaps the variable every delegate closes over.
+- The window's read-only viewer now has a **Resume this session** button. A resumed transcript is drawn without the
+  "read only" line and says the composer continues it; a refusal is shown verbatim, because the agent is the one that
+  knows which key is missing.
+
+## Requirements (slice 2)
+
+- **FR-008**: Resuming replaces the live session for turns, state and both settings switches at once, and keeps the
+  conversation's recorded spend: after resuming a session that had used 25 057 tokens, `GET /api/state` reports those
+  tokens rather than zero, because the budget belongs to the conversation.
+- **FR-009**: The file is the authority on the model, never the command line that started the server, and the resumed
+  conversation keeps the **approval mode this process is in** rather than the one recorded in the file. A session written
+  while the developer had said `allow` must not re-arm that permission by being resumed, and the tool-level approvals
+  stay empty for the same reason `AgentSession` documents.
+- **FR-010**: A snapshot whose recorded root is not the served workspace is refused by name: the tools of this process
+  are confined to its root, so continuing that transcript here would run its next tool call somewhere the conversation
+  never was.
+
 
 ## What ships (slice 1)
 
@@ -43,14 +72,27 @@
 
 ## Non-goals (what is still open in P4)
 
-- The resume picker: seeding a new conversation from a stored snapshot, in the TUI, the panel or the window. The
-  viewer reads a transcript; it does not continue one, and the window says so where a developer will see it.
 - Forking a session from a historical point, and searching across the archive.
 - JSON export and `--json` for the list: the table and the document are what a developer reads; a machine format is
   the next slice, with the search that needs it.
 - Deleting or rotating the archive. The files are the developer's; nothing here prunes them.
 
 ## Evidence
+
+- `SessionResume`'s six cases in the main suite: a stored session becomes the live one (messages, model, spend and
+  plan mode all arrive); an id that is not in the archive is not an error; a session recorded in another workspace is
+  refused by name; a model this machine cannot reach is refused with the reason and nothing is installed; a file that
+  will not parse is refused rather than thrown; and a session recorded in `allow` comes back in `ask`.
+- `ServeServerTests.ResumeAnswersThreeWaysAndOnlyOneOfThemIsASession`: over a real loopback listener, the three status
+  codes and their bodies, including a path with a slash in the id.
+- Run by hand on 2026-12-20 against a real `serve`: `POST /api/sessions/20261220T133749Z/resume` answered `200` with the
+  7-message transcript, `GET /api/state` went from `tokensSpent 0` to `25057` while `approval` stayed `ask`, and both a
+  missing id and `..%2Fsecret` answered `404`.
+- `ResumeAnswerTests` (4 cases) in the desktop suite pin what the window makes of the three answers, including a `409`
+  whose body is not JSON — a refusal must never reach the window as silence.
+- `dotnet test desktop/SharpCoreAgent.Desktop.Tests -c Release`: **48 total, 48 passed**.
+- Suite: 2 468 total, 2 467 passed, 3 deliberate skips, 1 failed — the failure is `FSharpToolTests`' `uses_at`, which
+  exceeds its 30-second budget on a loaded machine and passes 4/4 when run alone; it is timing, not this slice.
 
 - `SessionArchiveTests` (8 cases) in the main suite: an empty workspace lists nothing; the newest session comes
   first and carries its first prompt; a long prompt is clipped and flattened; a file that will not parse is skipped

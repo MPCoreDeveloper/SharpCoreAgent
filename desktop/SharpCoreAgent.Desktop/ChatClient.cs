@@ -158,6 +158,47 @@ internal sealed class ChatClient : IDisposable
 
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        return ReadStored(body, id);
+    }
+
+    /// <summary>Makes a stored session the live one, which is what the viewer's Resume button asks for.</summary>
+    /// <param name="id">The session id from the list.</param>
+    /// <param name="cancellationToken">Cancels the post.</param>
+    /// <returns>
+    /// The transcript to draw on <c>200</c>, the agent's reason on <c>409</c>, and "gone" on <c>404</c>.
+    /// </returns>
+    public async Task<ResumeAnswer> ResumeAsync(string id, CancellationToken cancellationToken)
+    {
+        using var response = await http
+            .PostAsync($"api/sessions/{Uri.EscapeDataString(id)}/resume", content: null, cancellationToken)
+            .ConfigureAwait(false);
+
+        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        return ReadAnswer((int)response.StatusCode, body, id);
+    }
+
+    /// <summary>Turns a resume response into what the window does next.</summary>
+    /// <param name="status">The status code.</param>
+    /// <param name="body">The response body, which is a transcript on 200 and an error object on 409.</param>
+    /// <param name="id">The id that was asked for, used when the body omits it.</param>
+    /// <returns>The answer.</returns>
+    /// <remarks>
+    /// Separate and static so the mapping is testable without a server, and so the names it reads are pinned by a test:
+    /// this is the third contract in this product that crosses the wire as JSON, and the first two drifted.
+    /// </remarks>
+    internal static ResumeAnswer ReadAnswer(int status, string body, string id) => status switch
+    {
+        200 => ResumeAnswer.Resumed(ReadStored(body, id)),
+        409 => ResumeAnswer.Refused(ErrorOf(body) ?? "the agent refused to resume that session"),
+        _ => ResumeAnswer.Gone(),
+    };
+
+    /// <summary>Parses the transcript projection both session endpoints answer with.</summary>
+    /// <param name="body">The JSON body.</param>
+    /// <param name="id">The id that was asked for.</param>
+    /// <returns>The transcript.</returns>
+    internal static StoredTranscript ReadStored(string body, string id)
+    {
         using var document = JsonDocument.Parse(body);
         var root = document.RootElement;
 
@@ -180,6 +221,19 @@ internal sealed class ChatClient : IDisposable
             Text(root, "title") ?? "(no prompt)",
             Text(root, "model") ?? "?",
             messages);
+    }
+
+    private static string? ErrorOf(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return Text(document.RootElement, "error");
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <inheritdoc />
@@ -213,6 +267,30 @@ internal sealed record StoredMessage(string Role, string Text, string? Tool, str
 /// <param name="Model">The model that served it.</param>
 /// <param name="Messages">The transcript, system prompt first.</param>
 internal sealed record StoredTranscript(string Id, string Title, string Model, IReadOnlyList<StoredMessage> Messages);
+
+/// <summary>What a resume request produced: the transcript to draw, a reason, or neither when the session is gone.</summary>
+/// <param name="Transcript">The session that is now the live one, on a <c>200</c>.</param>
+/// <param name="Error">Why the agent refused, on a <c>409</c>.</param>
+/// <remarks>
+/// Recorded as two nullable fields rather than an enum with a payload, because the window's three branches are "draw
+/// it", "say why not" and "that task is gone" — and the third is exactly both fields being null.
+/// </remarks>
+internal sealed record ResumeAnswer(StoredTranscript? Transcript, string? Error)
+{
+    /// <summary>Records a session that is now the live conversation.</summary>
+    /// <param name="transcript">The transcript the window draws.</param>
+    /// <returns>The answer.</returns>
+    public static ResumeAnswer Resumed(StoredTranscript transcript) => new(transcript, null);
+
+    /// <summary>Records a refusal, with the sentence the agent gave for it.</summary>
+    /// <param name="error">The reason.</param>
+    /// <returns>The answer.</returns>
+    public static ResumeAnswer Refused(string error) => new(null, error);
+
+    /// <summary>Records a session that is no longer in the archive.</summary>
+    /// <returns>The answer.</returns>
+    public static ResumeAnswer Gone() => new(null, null);
+}
 
 /// <summary>One stored session, as the sidebar's task list shows it.</summary>
 /// <param name="Id">The session's file name without its extension.</param>

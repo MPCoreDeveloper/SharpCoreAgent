@@ -25,6 +25,7 @@ internal sealed class ServeServer : IDisposable
     private const int MaxBodyBytes = 1 << 20;
     private const int EphemeralAttempts = 5;
     private const string SessionPrefix = "/api/sessions/";
+    private const string ResumeSuffix = "/resume";
     private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(15);
 
     private readonly HttpListener _listener;
@@ -34,6 +35,7 @@ internal sealed class ServeServer : IDisposable
     private readonly Func<ServeState> _state;
     private readonly Func<CancellationToken, Task<IReadOnlyList<SessionSummary>>> _sessions;
     private readonly Func<string, CancellationToken, Task<SessionDetail?>> _session;
+    private readonly Func<string, CancellationToken, Task<ResumeOutcome>> _resume;
     private readonly Action<ApprovalMode> _setApproval;
     private readonly Action<AgentMode> _setMode;
     private readonly TextWriter _error;
@@ -49,6 +51,7 @@ internal sealed class ServeServer : IDisposable
         Func<ServeState> state,
         Func<CancellationToken, Task<IReadOnlyList<SessionSummary>>> sessions,
         Func<string, CancellationToken, Task<SessionDetail?>> session,
+        Func<string, CancellationToken, Task<ResumeOutcome>> resume,
         Action<ApprovalMode> setApproval,
         Action<AgentMode> setMode,
         TextWriter error)
@@ -61,6 +64,7 @@ internal sealed class ServeServer : IDisposable
         _state = state;
         _sessions = sessions;
         _session = session;
+        _resume = resume;
         _setApproval = setApproval;
         _setMode = setMode;
         _error = error;
@@ -88,6 +92,7 @@ internal sealed class ServeServer : IDisposable
     /// <param name="state">Projects the current mode and spend for <c>GET /api/state</c>.</param>
     /// <param name="sessions">Lists the workspace's stored sessions for <c>GET /api/sessions</c>.</param>
     /// <param name="session">Reads one stored session by id for <c>GET /api/sessions/{id}</c>.</param>
+    /// <param name="resume">Makes a stored session the live one for <c>POST /api/sessions/{id}/resume</c>.</param>
     /// <param name="setApproval">Applies an approval mode from <c>POST /api/settings</c>.</param>
     /// <param name="setMode">Applies a plan/act mode from <c>POST /api/settings</c>.</param>
     /// <param name="error">Where the reason goes when the port cannot be bound.</param>
@@ -101,6 +106,7 @@ internal sealed class ServeServer : IDisposable
         Func<ServeState> state,
         Func<CancellationToken, Task<IReadOnlyList<SessionSummary>>> sessions,
         Func<string, CancellationToken, Task<SessionDetail?>> session,
+        Func<string, CancellationToken, Task<ResumeOutcome>> resume,
         Action<ApprovalMode> setApproval,
         Action<AgentMode> setMode,
         TextWriter error,
@@ -112,6 +118,7 @@ internal sealed class ServeServer : IDisposable
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(resume);
         ArgumentNullException.ThrowIfNull(error);
 
         server = null;
@@ -135,7 +142,7 @@ internal sealed class ServeServer : IDisposable
                 continue;
             }
 
-            server = new ServeServer(listener, endpoint.Port, hub, approver, runTurn, state, sessions, session, setApproval, setMode, error);
+            server = new ServeServer(listener, endpoint.Port, hub, approver, runTurn, state, sessions, session, resume, setApproval, setMode, error);
             return true;
         }
 
@@ -275,6 +282,13 @@ internal sealed class ServeServer : IDisposable
                         await SettingsAsync(request, response, cancellationToken).ConfigureAwait(false);
                         return;
                     default:
+                        if (path.StartsWith(SessionPrefix, StringComparison.Ordinal)
+                            && path.EndsWith(ResumeSuffix, StringComparison.Ordinal))
+                        {
+                            await ResumeAsync(path, response, cancellationToken).ConfigureAwait(false);
+                            return;
+                        }
+
                         Refuse(response, 404);
                         return;
                 }
@@ -381,6 +395,62 @@ internal sealed class ServeServer : IDisposable
 
         response.StatusCode = 204;
         response.ContentLength64 = 0;
+    }
+
+    /// <summary>Makes a stored session the live one, which is what a Resume button asks for.</summary>
+    /// <param name="path">The request path, <c>/api/sessions/{id}/resume</c>.</param>
+    /// <param name="response">Where the answer goes.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>A task that completes when the response is written.</returns>
+    /// <remarks>
+    /// The turn gate is taken for the length of the swap: a conversation cannot be replaced underneath a turn that is
+    /// already reading it, and a client that asked anyway gets the same 409 a second prompt gets rather than a
+    /// transcript that changes owner halfway through an answer.
+    /// </remarks>
+    private async Task ResumeAsync(string path, HttpListenerResponse response, CancellationToken cancellationToken)
+    {
+        var id = path[SessionPrefix.Length..^ResumeSuffix.Length];
+        if (id.Length == 0 || id.Contains('/'))
+        {
+            Refuse(response, 404);
+            return;
+        }
+
+        if (!await _turnGate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+        {
+            await WriteAsync(
+                response,
+                409,
+                Json,
+                JsonSerializer.Serialize(new { error = "a turn is running; resume when it finishes" }),
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            var outcome = await _resume(id, cancellationToken).ConfigureAwait(false);
+
+            if (outcome.Detail is { } detail)
+            {
+                await WriteAsync(response, 200, Json, JsonSerializer.Serialize(detail), cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (outcome.Error is { } error)
+            {
+                // 409 rather than 500: the file was found and this process cannot continue it, which is a state of the
+                // world the developer can change (a key, another workspace) rather than a bug in the server.
+                await WriteAsync(response, 409, Json, JsonSerializer.Serialize(new { error }), cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            Refuse(response, 404);
+        }
+        finally
+        {
+            _turnGate.Release();
+        }
     }
 
     /// <summary>Switches the approval mode or the plan/act mode.</summary>

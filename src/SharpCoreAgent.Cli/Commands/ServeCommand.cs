@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using SharpCoreAgent.Application;
@@ -126,6 +127,17 @@ internal static class ServeCommand
             return SessionArchive.ToDetail(id, snapshot);
         }
 
+        // Resuming is the one request that changes what the rest of the server is talking to: `session` is the variable
+        // every delegate below closes over, so assigning it here moves the turn, the state and both settings switches
+        // onto the resumed conversation at once.
+        var resume = new SessionResume(
+            workspace!,
+            store,
+            model => CannotServe(model, credentials, cli),
+            resumed => session = resumed,
+            cli.Mode,
+            () => session.Approval);
+
         if (!ServeServer.TryStart(
                 cli.UiPort,
                 hub,
@@ -134,6 +146,7 @@ internal static class ServeCommand
                 State,
                 token => SessionArchive.ListAsync(store, workspace!.Root, token),
                 LoadSessionAsync,
+                resume.ResumeAsync,
                 mode => session.Approval = mode,
                 mode => session.Mode = mode,
                 Console.Error,
@@ -186,6 +199,26 @@ internal static class ServeCommand
         ApprovalMode.Ask => "ask",
         _ => "allow",
     };
+
+    /// <summary>
+    /// Answers why a stored session's model cannot be used in this process, or <see langword="null"/> when it can.
+    /// </summary>
+    /// <param name="model">The model the snapshot names.</param>
+    /// <param name="credentials">The store that knows which keys are configured.</param>
+    /// <param name="cli">The command line, for <c>--fallback</c>.</param>
+    /// <returns>The sentence the window shows, or <see langword="null"/>.</returns>
+    /// <remarks>
+    /// The credential check <c>chat --resume</c> performs, with its message captured instead of printed: the refusal has
+    /// to travel back over loopback to the window that asked, and a line on the server's stderr is a line nobody reading
+    /// the window will see.
+    /// </remarks>
+    private static string? CannotServe(ModelDescriptor model, ICredentialStore credentials, CliOptions cli)
+    {
+        var said = new StringWriter(CultureInfo.InvariantCulture);
+        return CliHost.TryEnsureCredentials(model, credentials, said, cli.Fallback)
+            ? null
+            : said.ToString().Trim();
+    }
 
     private static string ModeName(AgentMode mode) => mode == AgentMode.Plan ? "plan" : "act";
 }

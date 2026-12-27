@@ -37,6 +37,7 @@ public sealed class ServeServerTests
                 () => new ServeState("demo:demo", approval.ToString(), mode.ToString(), 0, long.MaxValue),
                 _ => Task.FromResult<IReadOnlyList<SessionSummary>>([]),
                 (_, _) => Task.FromResult<SessionDetail?>(null),
+                (_, _) => Task.FromResult(ResumeOutcome.Missing),
                 applied => approval = applied,
                 applied => mode = applied,
                 errors,
@@ -101,6 +102,81 @@ public sealed class ServeServerTests
     }
 
     [Fact]
+    public async Task ResumeAnswersThreeWaysAndOnlyOneOfThemIsASession()
+    {
+        var hub = new ServeHub();
+        var approver = new WebApprover(hub);
+        var errors = new StringWriter(CultureInfo.InvariantCulture);
+
+        var transcript = new SessionDetail(
+            "known",
+            "a stored task",
+            "demo:demo",
+            DateTimeOffset.UnixEpoch,
+            DateTimeOffset.UnixEpoch,
+            [new SessionMessage("user", "hello", null, null, false)]);
+
+        if (!ServeServer.TryStart(
+                0,
+                hub,
+                approver,
+                (_, _) => Task.CompletedTask,
+                () => new ServeState("demo:demo", "ask", "act", 0, long.MaxValue),
+                _ => Task.FromResult<IReadOnlyList<SessionSummary>>([]),
+                (_, _) => Task.FromResult<SessionDetail?>(null),
+                (id, _) => Task.FromResult(id switch
+                {
+                    "known" => ResumeOutcome.Resumed(transcript),
+                    "refused" => ResumeOutcome.Refused("no key for demo:demo"),
+                    _ => ResumeOutcome.Missing,
+                }),
+                _ => { },
+                _ => { },
+                errors,
+                out var server))
+        {
+            Assert.Skip($"the platform refused a loopback prefix: {errors}");
+            return;
+        }
+
+        using (server)
+        using (var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
+        {
+            var serving = server!.ServeAsync(cancellation.Token);
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            var root = new Uri(server.Url);
+            var token = TestContext.Current.CancellationToken;
+
+            var resumed = await client.PostAsync(new Uri(root, "/api/sessions/known/resume"), null, token);
+            Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
+            using (var document = JsonDocument.Parse(await resumed.Content.ReadAsStringAsync(token)))
+            {
+                // The window draws the transcript from this answer, so the names it reads are the contract.
+                Assert.Equal("known", document.RootElement.GetProperty("id").GetString());
+                Assert.Equal("a stored task", document.RootElement.GetProperty("title").GetString());
+                Assert.Equal(1, document.RootElement.GetProperty("messages").GetArrayLength());
+            }
+
+            var refused = await client.PostAsync(new Uri(root, "/api/sessions/refused/resume"), null, token);
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            using (var document = JsonDocument.Parse(await refused.Content.ReadAsStringAsync(token)))
+            {
+                Assert.Equal("no key for demo:demo", document.RootElement.GetProperty("error").GetString());
+            }
+
+            var missing = await client.PostAsync(new Uri(root, "/api/sessions/gone/resume"), null, token);
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+            // An id with a slash in it is not an id: the path is not a licence to read another folder.
+            var traversal = await client.PostAsync(new Uri(root, "/api/sessions/../secret/resume"), null, token);
+            Assert.Equal(HttpStatusCode.NotFound, traversal.StatusCode);
+
+            await cancellation.CancelAsync();
+            await serving;
+        }
+    }
+
+    [Fact]
     public async Task AnEventReachesTheStreamingClient()
     {
         var hub = new ServeHub();
@@ -115,6 +191,7 @@ public sealed class ServeServerTests
                 () => new ServeState("demo:demo", "ask", "act", 0, long.MaxValue),
                 _ => Task.FromResult<IReadOnlyList<SessionSummary>>([]),
                 (_, _) => Task.FromResult<SessionDetail?>(null),
+                (_, _) => Task.FromResult(ResumeOutcome.Missing),
                 _ => { },
                 _ => { },
                 errors,
