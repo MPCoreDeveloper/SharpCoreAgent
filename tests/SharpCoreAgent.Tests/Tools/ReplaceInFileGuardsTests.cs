@@ -118,4 +118,56 @@ public sealed class ReplaceInFileGuardsTests
         Assert.False(result.IsError);
         Assert.Equal("class B {\n", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
     }
+
+    [Fact]
+    public async Task OverwritingParsableCSourceWithBrokenCSourceIsRefused()
+    {
+        using var sandbox = ToolTestWorkspace.Create();
+        sandbox.Write("src/Cart.cs", Cart);
+
+        // The escape hatch the edit gate would otherwise leave open: refuse the fragment edit, then write the whole file.
+        var result = await new WriteFileTool().ExecuteAsync(
+            ToolTestWorkspace.Call(
+                WriteFileTool.Name,
+                """{"path":"src/Cart.cs","content":"namespace Demo;\n\npublic static class Cart\n{\n    public static int Total(int price) => price * count;\n"}"""),
+            sandbox.Context,
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsError);
+        Assert.Contains("new syntax error", result.Content, StringComparison.Ordinal);
+        Assert.Contains("replace_in_file", result.Content, StringComparison.Ordinal);
+        Assert.Equal(Cart, await File.ReadAllTextAsync(sandbox.FullPath("src/Cart.cs"), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task OverwritingWithSourceThatStillParsesIsWritten()
+    {
+        using var sandbox = ToolTestWorkspace.Create();
+        var path = sandbox.Write("src/Cart.cs", Cart);
+
+        var result = await new WriteFileTool().ExecuteAsync(
+            ToolTestWorkspace.Call(
+                WriteFileTool.Name,
+                """{"path":"src/Cart.cs","content":"namespace Demo;\n\npublic static class Cart\n{\n    public static int Total(int price) => price * 2;\n}\n"}"""),
+            sandbox.Context,
+            TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsError);
+        Assert.Contains("price * 2", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CreatingANewFileIsNotGated()
+    {
+        using var sandbox = ToolTestWorkspace.Create();
+
+        // Creating a file is often the first half of a two-step change, and there is no working state to protect yet.
+        var result = await new WriteFileTool().ExecuteAsync(
+            ToolTestWorkspace.Call(WriteFileTool.Name, """{"path":"src/Draft.cs","content":"public static class Draft\n"}"""),
+            sandbox.Context,
+            TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsError);
+        Assert.True(File.Exists(sandbox.FullPath("src/Draft.cs")));
+    }
 }

@@ -38,6 +38,15 @@ most were there before the brief was written:
   compile error and not a syntax error, so it passes: the tool must not pretend to be a compiler, and a semantic gate
   would refuse every rename split across two calls.
 
+- **FR-005: the same gate covers `write_file`, for files that already parse.** Replacing a C# file whose syntax is fine
+  with one that is not is the damage FR-002 prevents, and leaving it open would be an escape hatch: refuse the edit, then
+  rewrite the whole file. The rule is the same multiset comparison against the text on disk. Creating a *new* file is not
+  gated: creation is often the first half of a two-step change, and there is no working state to protect yet.
+- **FR-006: the shipped system prompt tells the model what to do with both answers.** Rule 2 now says to quote the
+  fragment exactly, to copy what the "closest place" message names instead of resending the fragment, and to read the
+  syntax error a refusal reports. Both guards are useless if the model treats their messages as noise, so the prompt is
+  part of the feature rather than documentation of it.
+
 ## Decisions against the brief
 
 - **Fuzzy matching does not auto-apply, at any threshold.** The brief proposes a Levenshtein match at ≥ 0.90 as a last
@@ -58,8 +67,6 @@ most were there before the brief was written:
 - A semantic (type-checked) gate, whole-project diagnostics, or auto-fix. Roslyn's compilation needs reference
   assemblies and a project model, and a tool that refuses edits because an unrelated file does not compile is a tool
   nobody can use.
-- Gating `write_file` with the same syntax check. It is the same idea and a separate call site; the spec says so rather
-  than leaving it to be discovered.
 - Editing binary files, or files whose language this build cannot parse.
 
 ## Evidence
@@ -77,9 +84,21 @@ most were there before the brief was written:
 - The first implementation scored a fixed-size window and failed its own test: a three-line fragment with one extra
   line cannot align at all, so the two lines that *were* right scored nothing. The greedy per-line pass replaced it, and
   that failure is recorded here because it is the whole argument for the shape.
-- Suite: **2 479 total, 2 476 passed, 3 deliberate skips, 0 failed** (2 468 before this round). Domain, Infrastructure and
-  the test project build at 0 warnings, which includes the Roslyn package arriving in Infrastructure and the six
-  `PublicAPI.Unshipped.txt` lines the new public types need.
+- `ReplaceInFileGuardsTests` grew to eight cases: the five above plus the three that cover `write_file` — replacing a
+  parsable `.cs` with broken source is refused and the file is byte-identical; replacing it with source that still parses
+  is written; creating a new file is not gated.
+- `PromptLibraryTests.TheShippedPromptSaysHowToRecoverFromAFragmentThatDidNotMatch` pins the two sentences the model has
+  to act on: that a miss names the closest place, and that a replacement has to leave the file parseable.
+- What the prompt costs, measured rather than assumed: every demo fixture moved by **+170 input tokens per request**
+  (`read-tool.plain.txt`: `2 778 in` → `2 948 in`), because the prompt is billed with every request. Regenerated with
+  `SHARPCOREAGENT_UPDATE_FIXTURES=1` and the diff read first: six files, one line each, token counts only.
+- Four `ChatLoopTests` budget ceilings were re-calibrated against that cost, with the measured numbers written into their
+  comments: the prompt alone bills about **1 027** tokens and one demo answer about **1 056**, which is why the
+  over-ceiling case needs a 1 040 ceiling (the only window where a request runs and still ends over the limit) and the
+  offer cases need 1 500. Their exit-code assertions now print the console diagnostics when they fail, so the next
+  person to move a number can see what the loop actually said.
+- Suite: **2 483 total, 2 480 passed, 3 deliberate skips, 0 failed** (2 479 before the write-file gate and the prompt
+  rule). Domain, Infrastructure, tests and the solution build at 0 warnings.
 - Roslyn is referenced as `Microsoft.CodeAnalysis.CSharp` (5.9.0, the same version as the Workspaces package the C#
   front end already uses), not Workspaces: the gate parses, and nothing here needs a project system or a solution.
 

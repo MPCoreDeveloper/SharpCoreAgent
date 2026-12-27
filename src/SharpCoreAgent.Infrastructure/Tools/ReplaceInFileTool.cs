@@ -242,7 +242,7 @@ public sealed class ReplaceInFileTool : ITool, IToolPreview
     private static string BrokenSyntax(string relative, IReadOnlyList<string> errors) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"refused: the edit would leave '{relative}' with {errors.Count} new syntax error(s), and nothing was written:{Environment.NewLine}{string.Join(Environment.NewLine, errors.Select(error => "  " + error))}{Environment.NewLine}Fix the braces, quotes or parentheses in the fragment, or use write_file if the file is meant to be temporarily unparsable.");
+            $"refused: the edit would leave '{relative}' with {errors.Count} new syntax error(s), and nothing was written:{Environment.NewLine}{string.Join(Environment.NewLine, errors.Select(error => "  " + error))}{Environment.NewLine}Fix the braces, quotes or parentheses inside the fragment itself; the rest of the file is already valid and is not the problem.");
 
     /// <summary>
     /// Reads the fragments to replace, from the single form or the list form.

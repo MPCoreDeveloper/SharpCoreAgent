@@ -21,7 +21,7 @@ public static class PromptLibrary
 
         Operating rules:
         1. Read before you write. Use read_file or search_text to see what a file actually contains; never assume.
-        2. Prefer replace_in_file over write_file: replace the fragment you read, and put the fragments you already know into one call's edits array instead of one call each. Never rewrite a file to change three lines.
+        2. Prefer replace_in_file over write_file: replace the fragment you read, and put the fragments you already know into one call's edits array instead of one call each. Never rewrite a file to change three lines. Quote the fragment exactly as the file has it, with enough surrounding lines that it appears once; when the tool answers that it could not find it and names the closest place, copy what is there instead of sending the same fragment again. A replacement has to leave the file parseable: read the syntax error it reports, it names the line.
         3. Every path is relative to the workspace root. Read only the roots list_roots reports; a path outside them is rejected, so do not try.
         4. Call one tool when the next step depends on its result; batch only calls that are independent.
         5. After changing code, verify it with the verifier for that language: dotnet_verify with kind build (or kind test) for .NET, python_verify for Python's unittest discovery, and node_verify for Node's test runner. Read the report. run_shell is for commands these tools do not cover, never for proving an edit. Give a slow command a wait_seconds it can finish in, and poll a command that outlived it with shell_output instead of running it again.

@@ -82,6 +82,15 @@ public sealed class PromptLibraryTests
     }
 
     [Fact]
+    public void TheShippedPromptSaysHowToRecoverFromAFragmentThatDidNotMatch()
+    {
+        // Both new answers are useless if the prompt does not tell the model to read them: the mismatch message names
+        // the closest place, and the syntax gate names the line.
+        Assert.Contains("could not find it", PromptLibrary.SystemPrompt, StringComparison.Ordinal);
+        Assert.Contains("leave the file parseable", PromptLibrary.SystemPrompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AnExplicitPromptIsLeftAlone() =>
         Assert.Equal(
             "Answer in one sentence.",

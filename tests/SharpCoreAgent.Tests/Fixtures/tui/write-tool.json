@@ -4,4 +4,4 @@
 {"type":"text_delta","text":"write_file succeeded. It "}
 {"type":"text_delta","text":"reported: wrote 5 bytes to "}
 {"type":"text_delta","text":"notes.txt (overwritten)"}
-{"type":"report","outcome":"completed","model":"demo:demo-scripted","iterations":2,"inputTokens":2776,"outputTokens":20,"files":["notes.txt"],"commands":[],"fallbacks":[],"detail":null,"unverified":false}
+{"type":"report","outcome":"completed","model":"demo:demo-scripted","iterations":2,"inputTokens":2946,"outputTokens":20,"files":["notes.txt"],"commands":[],"fallbacks":[],"detail":null,"unverified":false}

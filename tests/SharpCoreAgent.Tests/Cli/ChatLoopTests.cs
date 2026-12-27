@@ -216,16 +216,14 @@ public sealed class ChatLoopTests
     [Fact]
     public async Task NearingTheCeilingSaysSoBeforeTheSessionStops()
     {
-        // Two demo answers bill about 1 800 tokens, which is most of a 2 000 token ceiling: the developer should hear
-        // about it while there is still room to act, not when the prompt is already refusing them. The ceiling tracks
-        // the system prompt, because the demo adapter counts characters and bills the prompt with every request: it
-        // moved up by 300 with `011`'s delegation rule, and again to 2 000 with the `view_image` rule, which is a
-        // paragraph rather than a line. What the band has to stay is 80% of the ceiling or more, and under it.
-        var (exitCode, _, diagnostics) = await ConverseAsync("hello\nhello again\n/exit\n", budget: 2_000, csharp: false, git: false);
+        // Two demo answers bill about 2 100 tokens, and the system prompt grew with the fragment-recovery rule, so the
+        // ceiling tracks it the way this comment has tracked every prompt change before: the band has to sit at 80% of
+        // the ceiling or more and under it, which is what 2 400 buys for two answers that cost about 1 050 each.
+        var (exitCode, _, diagnostics) = await ConverseAsync("hello\nhello again\n/exit\n", budget: 2_400, csharp: false, git: false);
 
-        Assert.Equal(0, exitCode);
+        Assert.True(exitCode == 0, diagnostics);
         Assert.Contains("% of the session budget is spent", diagnostics, StringComparison.Ordinal);
-        Assert.Contains("'/budget +2,000' raises it", diagnostics, StringComparison.Ordinal);
+        Assert.Contains("'/budget +2,400' raises it", diagnostics, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -233,10 +231,12 @@ public sealed class ChatLoopTests
     {
         // The answer that arrived is never thrown away for being one token over, so the warning is the only place
         // that can tell the developer their next request will be refused — and saying "88%" of an overdrawn budget
-        // would read as a rounding note.
-        var (exitCode, _, diagnostics) = await ConverseAsync("list the files\n/exit\n", budget: 1_000, csharp: false, git: false);
+        // would read as a rounding note. The ceiling sits just above what the prompt alone bills (about 1 030) and
+        // just under what one answer costs (about 1 056), which is the only window in which "the request ran and ended
+        // over the ceiling" is true at all.
+        var (exitCode, _, diagnostics) = await ConverseAsync("list the files\n/exit\n", budget: 1_040, csharp: false, git: false);
 
-        Assert.Equal(0, exitCode);
+        Assert.True(exitCode == 0, diagnostics);
 
         // The wording is the assertion; the exact figure is not. The demo adapter estimates tokens from the
         // characters it was handed, and those include the system prompt, so the count moves with the source's line
@@ -246,30 +246,30 @@ public sealed class ChatLoopTests
         // the ceiling, rather than as a percentage of it.
         var spent = System.Text.RegularExpressions.Regex.Match(
             diagnostics,
-            @"the session budget is spent \((?<spent>[\d,]+) of 1,000 tokens\)",
+            @"the session budget is spent \((?<spent>[\d,]+) of 1,040 tokens\)",
             System.Text.RegularExpressions.RegexOptions.None,
             TimeSpan.FromSeconds(5));
 
         Assert.True(spent.Success, diagnostics);
         Assert.True(
-            long.Parse(spent.Groups["spent"].Value, System.Globalization.NumberStyles.AllowThousands, System.Globalization.CultureInfo.InvariantCulture) > 1_000,
+            long.Parse(spent.Groups["spent"].Value, System.Globalization.NumberStyles.AllowThousands, System.Globalization.CultureInfo.InvariantCulture) > 1_040,
             diagnostics);
 
-        Assert.Contains("the next request needs '/budget +1,000'", diagnostics, StringComparison.Ordinal);
+        Assert.Contains("the next request needs '/budget +1,040'", diagnostics, StringComparison.Ordinal);
         Assert.DoesNotContain("% of the session budget", diagnostics, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task AReachedBudgetOffersMoreRoomAndContinuesTheSameRequest()
     {
-        // The demo provider bills about 600 tokens for a temp workspace, so a 1 000 token ceiling is spent by the
+        // The demo provider bills about 1 050 tokens for a temp workspace, so a 1 500 token ceiling is spent by the
         // second answer: the third request is where a session used to end. Answering the offer with "y" has to raise
         // the ceiling and replay the request, and the conversation has to survive it.
-        var (exitCode, output, diagnostics) = await ConverseAsync("hello\nhello again\ny\ny\n/exit\n", budget: 1_000, csharp: false, git: false);
+        var (exitCode, output, diagnostics) = await ConverseAsync("hello\nhello again\ny\ny\n/exit\n", budget: 1_500, csharp: false, git: false);
 
-        Assert.Equal(0, exitCode);
+        Assert.True(exitCode == 0, diagnostics);
         Assert.Contains("[Y/n]", diagnostics, StringComparison.Ordinal);
-        Assert.Contains("budget: raised to 2,000 tokens", diagnostics, StringComparison.Ordinal);
+        Assert.Contains("budget: raised to 3,000 tokens", diagnostics, StringComparison.Ordinal);
         Assert.Contains("Continue from where you stopped.", output, StringComparison.Ordinal);
     }
 
@@ -284,18 +284,18 @@ public sealed class ChatLoopTests
     [InlineData("")]
     public async Task ABudgetPauseWaitsForTheDeveloperInsteadOfEndingTheSession(string resume)
     {
-        // "list the files" bills about 1 200 tokens in a temp workspace, so a 1 000 token ceiling is spent by the
+        // "list the files" bills about 1 400 tokens in a temp workspace, so a 1 500 token ceiling is spent by the
         // first answer and the second request is refused before it starts: that refusal is the offer under test.
         // The second "n" is for the resumed request, which is refused again because no ceiling was raised.
         var (exitCode, _, diagnostics) = await ConverseAsync(
             $"list the files\nlist the files\nn\n{resume}\nn\n/exit\n",
-            budget: 1_000,
+            budget: 1_500,
             csharp: false,
             git: false);
 
         // Leaving with the request still paused is not a finished conversation, and a script has to be able to
         // tell the difference between that and a clean exit.
-        Assert.Equal(ExitCodes.Budget, exitCode);
+        Assert.True(exitCode == ExitCodes.Budget, diagnostics);
 
         // The hint and the paused prompt only exist because the loop stayed open and read another line: with the
         // old exit-on-no behaviour the second one would never be printed.

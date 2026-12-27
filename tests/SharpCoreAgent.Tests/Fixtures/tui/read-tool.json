@@ -5,4 +5,4 @@
 {"type":"text_delta","text":"reported: 1\u2502# Demo\n   2\u2502\n   3\u2502A "}
 {"type":"text_delta","text":"file the scripted model can "}
 {"type":"text_delta","text":"read."}
-{"type":"report","outcome":"completed","model":"demo:demo-scripted","iterations":2,"inputTokens":2778,"outputTokens":24,"files":[],"commands":[],"fallbacks":[],"detail":null,"unverified":false}
+{"type":"report","outcome":"completed","model":"demo:demo-scripted","iterations":2,"inputTokens":2948,"outputTokens":24,"files":[],"commands":[],"fallbacks":[],"detail":null,"unverified":false}

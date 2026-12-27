@@ -76,6 +76,23 @@ public sealed class WriteFileTool : ITool
         }
 
         var directory = Path.GetDirectoryName(fullPath);
+
+        // Replacing a C# file that parses with one that does not is the same damage as an edit that breaks it, and the
+        // same escape hatch would otherwise exist: refuse the edit, write the whole file. Only files that already
+        // exist are checked — creating a file is often the first half of a two-step change, and there is no working
+        // state to protect yet.
+        if (existed
+            && relative.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+            && CSharpSyntaxGate.NewErrors(relative, await ReadExistingAsync(fullPath, cancellationToken).ConfigureAwait(false), content) is { Count: > 0 } syntaxErrors)
+        {
+            return ToolResult.Failure(
+                toolCall.Id,
+                Name,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"refused: this would leave '{relative}' with {syntaxErrors.Count} new syntax error(s), and the file was not replaced:{Environment.NewLine}{string.Join(Environment.NewLine, syntaxErrors.Select(error => "  " + error))}{Environment.NewLine}The file on disk parses today; either fix the code, or edit it with replace_in_file so the rest of it stays exactly as it is."));
+        }
+
         if (context.Checkpoint is { } checkpoint &&
             await checkpoint.CaptureAsync(relative, fullPath, cancellationToken).ConfigureAwait(false) is { } captureError)
         {
@@ -116,6 +133,28 @@ public sealed class WriteFileTool : ITool
                 CultureInfo.InvariantCulture,
                 $"wrote {bytes} bytes to {relative} ({(existed ? "overwritten" : "created")})"),
             new ToolEffect(existed ? ToolEffectKind.Modified : ToolEffectKind.Created, relative));
+    }
+
+    /// <summary>
+    /// Reads the text the file holds now, or an empty string when it cannot be read.
+    /// </summary>
+    /// <param name="fullPath">The file that exists.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The current text.</returns>
+    /// <remarks>
+    /// An unreadable file is compared against nothing, so every error in the new content counts as new. That is the
+    /// strict direction on purpose: a file this process cannot read is a file whose working state it cannot vouch for.
+    /// </remarks>
+    private static async Task<string> ReadExistingAsync(string fullPath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await File.ReadAllTextAsync(fullPath, TextLimits.Utf8NoBom, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return string.Empty;
+        }
     }
 
     private static void TryDelete(string path)
